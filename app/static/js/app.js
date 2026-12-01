@@ -1185,8 +1185,8 @@ function pageRegister(username) {
   render("", `
     <h2 class="center">Create your account</h2>
     <p class="muted center">Username: <strong>${esc(username)}</strong></p>
-    <label for="regName">Display Name</label>
-    <input id="regName" maxlength="120" autocomplete="name">
+    <label for="regName">Display Name <span class="muted">(what your family calls you)</span></label>
+    <input id="regName" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
     <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username, and only your clan admin can change it later.</p>
     ${passwordFieldHTML("regPassword", "Create Password", { confirm: true })}
     ${joining ? "" : `
@@ -1307,8 +1307,8 @@ function pageName() {
   render("Welcome!", `
     <h2>What's your name?</h2>
     <p class="muted">This is how your family will see you.</p>
-    <label for="name">Display Name</label>
-    <input id="name" maxlength="120" autocomplete="name">
+    <label for="name">Display Name <span class="muted">(what your family calls you)</span></label>
+    <input id="name" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
     <div id="msg"></div>
     <button class="btn btn-primary" id="saveBtn">Continue</button>
   `);
@@ -1373,9 +1373,9 @@ async function pageSecuritySetup(forced, which = "profile") {
       <label>Username</label>
       <p style="margin:0">${esc(ME.user.username)}</p>
       ${canEditName ? `
-      <label for="displayName">Display Name</label>
+      <label for="displayName">Display Name <span class="muted">(what your family calls you)</span></label>
       <input id="displayName" maxlength="120" value="${esc(ME.user.full_name)}">` : `
-      <label>Display Name</label>
+      <label>Display Name <span class="muted">(what your family calls you)</span></label>
       <p style="margin:0 0 .2rem"><strong>${esc(ME.user.full_name)}</strong></p>
       <p class="muted" style="margin:0">Only your clan admin can change your display name.</p>`}
       <label for="profilePhone">Mobile phone number</label>
