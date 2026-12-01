@@ -37,9 +37,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   their own household (PATCH /families/:id/my-household - the one Members-table field a
   member can set for themselves; everything else there stays admin-only) - a clan admin
   can still set/change either for someone else from the Members page too. A new account
-  missing a phone or household sees a card at the top of the dashboard nudging them to
-  Profile & Security to add it; it has no "seen it once" dismissal, it just stops
-  appearing once both are set.
+  missing a phone or household is nudged there by the dashboard's "Your next step" card
+  (see Dashboard below); it just stops once both are set.
 - Display name: it is the name the clan sees ("Display Name" in every label), separate from
   the username. Sign-up asks for it (required, must differ from the username), and after that
   only a clan admin can change it (their own included; members see it read-only on their
@@ -68,13 +67,18 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   light grey (`--card-done`). Never put content directly on the bg or use bare
   `<hr>`-separated sections — wrap it in a card. #C0392B red, #2E7D4F green,
   #F5C518 yellow accents.
-- Dashboard (`/`), top to bottom: plain greeting (not in a card), Announcements card
+- Senior-friendly first: the family includes older people, so fewer buttons, plain words, one
+  obvious next action. Don't add a button where a link or an existing page already does the job.
+- Dashboard (`/`), top to bottom: plain greeting (not in a card), "Your next step" card (ONE
+  action, `nextStep()` in app.js, in this order: Reveal My Giftee > Add a Gift Idea (empty
+  wishlist, deadline not passed) > finish setting up the account (phone/household) > Find a
+  gift for <giftee>; no card when there's nothing to do), Announcements card
   (a phone shows only the message text), ONE "My upcoming event(s)" card holding
-  every upcoming event split by lines, then a shortcuts card at the very bottom (Edit My
-  Profile, View My Wishlist when they join an event).
-  Each event shows what / where / date / time / My Giftee, then My Wishlist + Message My Secret Santa
-  side by side (the one place buttons are white with a red border and red
-  text, `.btn-outline`), then a full-width View Event Details. The event name and
+  every upcoming event split by lines, then the Admin card for clan admins. No shortcuts card
+  (the profile is in the sidebar).
+  Each event shows what / date / wishlist due / My Giftee, then My Wishlist (white with a red
+  border and red text, `.btn-outline`), then a full-width View Event Details. Message My Secret
+  Santa lives on My Wishlist (a "Your Secret Santa" card under the gifts, once names are drawn). The event name and
   giftee link to `/events/:id` and the giftee's profile; the giftee is NOT linked when the
   event uses codenames (the profile would reveal the real name).
 - Announcements have one visibility switch, "Show on Clan Dashboard" (`is_published`);
@@ -142,9 +146,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   Wishlist" / "<Event Name> Messages" (no giftee/date/theme/buttons - that full-detail layout
   is what the Events page and dashboard use, and is deliberately NOT shown here); with none,
   the "You're not joining any upcoming events..." message. Every event on the dashboard also
-  has its own My Wishlist, Message My Secret Santa and View Event Details (a giftee is
-  messaged from their profile), and the event page has My Wishlist / View My Messages / View
-  My Clan. Only the admin's Manage My Clan lists every member.
+  has its own My Wishlist and View Event Details (a giftee is messaged from their profile, a
+  Secret Santa from My Wishlist), and the event page has ONE button, My Wishlist (its Who's
+  coming rows open each person's profile; a clan admin's Edit Details is in the Admin card). Only the admin's Manage My Clan lists every member.
 - Joining with a clan code needs a clan admin's approval: POST /families/join only makes a
   `join_requests` row (kept OUT of family_members on purpose, so every membership check keeps
   meaning "really in") and notifies the clan admins. Until approved the person sees only a
@@ -213,7 +217,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Wishlist priority is the order of the cards: no priority field anywhere; the owner
   long-presses a card on My Wishlist and drags it (`enableLongPressReorder`, saved with
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...
-  New gifts go to the bottom. "Anything else they should know?" is multiline.
+  New gifts go to the bottom. The gift form leads with a big "Take or choose a photo" area, and a
+  photo alone is a whole gift (no name = "Gift idea (see photo)", `PHOTO_ONLY_NAME`); then
+  "What is it?", "Notes" (multiline) and "Web link".
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
   editable after the draw) and a "Dishes to bring" card. Dish sign-up opens only once names
   are drawn (status matched) and closes when the event is done; each attendee has ONE entry
@@ -233,7 +239,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   `InputError`, which create_app turns into a plain-language 400 - too-long text is refused,
   not silently cut. Page fields carry the same `maxlength`. Bad input must never be a 500
   (test_every_write_endpoint_rejects_bad_input_cleanly).
-- Sessions: the cookie's JWT carries `users.session_version`; bumping it signs that person
+- "Larger text on this device" (Profile & Security, localStorage `largeText`) sets
+  `html.large-text` (root 21px instead of 17px); size new things in rem so they scale with it.
+- Sessions last 90 days (`JWT_DAYS`) - being signed out is the hardest part for older family
+  members. The cookie's JWT carries `users.session_version`; bumping it signs that person
   out everywhere (new password - which re-issues the current cookie - admin password reset,
   removal from the clan, "Sign Out Other Devices" on Profile & Security). IP rate limits
   (`otp_service.check_ip_rate_limit`) are counted in the `rate_limit_hits` table because

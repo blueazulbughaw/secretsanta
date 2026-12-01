@@ -1,5 +1,10 @@
 /* Secret Santa SPA — hash router + pages. No frameworks, no build step. */
 
+// "Larger text on this device" (Profile & Security). Set before the first render so the
+// page never jumps from small to large.
+const LARGE_TEXT_KEY = "largeText";
+document.documentElement.classList.toggle("large-text", localStorage.getItem(LARGE_TEXT_KEY) === "1");
+
 const $app = document.getElementById("app");
 const $title = document.getElementById("pageTitle");
 const $topbar = document.getElementById("topbar");
@@ -478,7 +483,7 @@ function clanWishCard(item, index, readOnly = false) {
   else if (readOnly) footer = item.is_purchased
     ? `<span class="tag-bought">${item.bought_by_me ? "✓ Bought by you" : "✓ Already bought"}</span>` : "";
   else if (!item.is_purchased) footer = `<button class="btn btn-green" data-buy="${item.id}" data-purchased="1">I Bought This</button>`;
-  else if (item.bought_by_me) footer = `<span class="tag-bought">✓ Bought by you</span><button class="btn btn-quiet" data-buy="${item.id}" data-purchased="0">Unbought</button>`;
+  else if (item.bought_by_me) footer = `<span class="tag-bought">✓ Bought by you</span><button class="btn btn-quiet" data-buy="${item.id}" data-purchased="0">Undo</button>`;
   else footer = `<span class="tag-bought">✓ Already bought</span>`;
   return `<article class="wish-card ${item.is_purchased ? "bought" : ""}">
     ${wishCardBody(item, index + 1)}
@@ -1390,6 +1395,12 @@ async function pageSecuritySetup(forced) {
         <button class="btn btn-secondary" id="joinClanBtn">Find Clan</button>
       </div>
     </section>`;
+  const textCard = forced ? "" : `
+    <section class="card form-card">
+      <h2>Text size</h2>
+      <div class="check-row"><input type="checkbox" id="largeText" ${localStorage.getItem(LARGE_TEXT_KEY) === "1" ? "checked" : ""}><label for="largeText" style="margin:0">Larger text on this device</label></div>
+      <p class="muted switch-hint">Makes all the words and buttons bigger on this phone or computer.</p>
+    </section>`;
   const pushCard = forced ? "" : `
     <section class="card form-card">
       <h2>Notifications on this device</h2>
@@ -1401,10 +1412,16 @@ async function pageSecuritySetup(forced) {
     </section>`;
   render("Profile & Security", `
     ${forced ? passwordCard + profileCard : profileCard + passwordCard}
+    ${textCard}
     ${pushCard}
     ${joinCard}
   `);
   if (pushCard) wirePushCard();
+  const largeBox = document.getElementById("largeText");
+  if (largeBox) largeBox.onchange = () => {
+    localStorage.setItem(LARGE_TEXT_KEY, largeBox.checked ? "1" : "0");
+    document.documentElement.classList.toggle("large-text", largeBox.checked);
+  };
   // Same as signing up with a code: show which clan the code is for before asking to join
   const joinBtn = document.getElementById("joinClanBtn");
   if (joinBtn) joinBtn.onclick = async () => {
@@ -1668,10 +1685,45 @@ function dashEventBlock(e, d) {
       </dl>
       <div class="event-actions">
         <button class="btn btn-outline" onclick="go('/events/${e.id}/wishlist')">My Wishlist</button>
-        ${d && d.assigned ? `<button class="btn btn-outline" onclick="go('/events/${e.id}/messages/giver')">Message My Secret Santa</button>` : ""}
       </div>
       <button class="btn btn-secondary btn-block" onclick="go('/events/${e.id}')">View Event Details</button>
     </div>`;
+}
+
+// The ONE thing worth doing next, shown at the top of the dashboard: the soonest event
+// that needs something, in this order - watch the giftee reveal, add a first wishlist
+// gift, finish setting up the account (phone, household), then go find the gift. Nothing
+// to do, no card. `mine` / `wishes` line up with `upcoming` (soonest first).
+function nextStep(upcoming, mine, wishes) {
+  const live = upcoming.map((e, i) => ({ e, d: mine[i], w: wishes[i] })).filter(x => x.e.status !== "completed");
+  const reveal = live.find(x => x.d.assigned && !x.d.revealed);
+  if (reveal) return {
+    title: "Your giftee is ready! 🎁",
+    text: `Names have been drawn for ${esc(reveal.e.name)}. Tap to find out who you're giving a gift to.`,
+    button: "Reveal My Giftee", path: `/events/${reveal.e.id}/my-person`,
+  };
+  const empty = live.find(x => !x.w.items.length && !x.w.deadline_passed);
+  if (empty) return {
+    title: "Add to your wishlist",
+    text: `So your Secret Santa knows what to get you for ${esc(empty.e.name)}.`
+      + (empty.w.deadline ? ` Please add your gifts by <strong>${esc(fmtEventDate(empty.w.deadline))}</strong>.` : "")
+      + " A photo of it is enough.",
+    button: "Add a Gift Idea", path: `/events/${empty.e.id}/wishlist/new`,
+  };
+  if (!ME.user.phone || !FAMILY.household_id) return {
+    title: "Finish setting up your account",
+    text: [!ME.user.phone ? "Add your phone number so you can sign in with a texted code instead of a password." : "",
+           !FAMILY.household_id ? "Pick your household, so your clan can see who's grouped with who." : ""].join(" "),
+    button: "Go to Profile & Security", path: "/security",
+  };
+  const shop = live.find(x => x.d.assigned);
+  if (shop) return {
+    title: `Find a gift for ${esc(shop.d.giftee_display_name)}`,
+    text: "See their wishlist, and tap \"I Bought This\" once you've got something.",
+    button: "See Their Wishlist",
+    path: shop.e.use_codenames || !shop.d.giftee_user_id ? `/events/${shop.e.id}/my-person` : `/events/${shop.e.id}/clan/${shop.d.giftee_user_id}`,
+  };
+  return null;
 }
 
 route(/^\/$/, async () => {
@@ -1683,24 +1735,23 @@ route(/^\/$/, async () => {
   // Only the events I'm joining (a clan admin can see the rest under Manage My Clan > Events).
   const upcoming = all.filter(e => e.i_am_participating && !eventHasHappened(e) && e.status !== "cancelled")
     .sort((x, y) => x.event_date.localeCompare(y.event_date));
-  const mine = await Promise.all(upcoming.map(e => api.get(`/events/${e.id}/assignments/mine`)));
+  const [mine, wishes] = await Promise.all([
+    Promise.all(upcoming.map(e => api.get(`/events/${e.id}/assignments/mine`))),
+    Promise.all(upcoming.map(e => api.get(`/events/${e.id}/wishlists/mine`))),
+  ]);
   const annHtml = anns.length ? annTable(anns) : `<p class="muted" style="margin:0">No announcements yet.</p>`;
   const sections = [
     `<div class="greeting"><h2>Hello, ${esc(first)}! 👋</h2></div>`,
   ];
 
-  // Nudges a new account toward the two things worth setting up early, until both are
-  // done - not a one-time "first login" flag (nothing tracks that), so it naturally stops
-  // showing once someone acts on it, and comes back if a household gets cleared later.
-  if (!ME.user.phone || !FAMILY.household_id) {
+  const step = nextStep(upcoming, mine, wishes);
+  if (step) {
     sections.push(`
-    <section class="card" style="border-left:4px solid var(--yellow)">
-      <h2>Finish setting up your account</h2>
-      <p class="muted" style="margin:0 0 .8rem">
-        ${!ME.user.phone ? "Add your phone number so you can sign in with a texted code instead of a password, and get announcements by text. " : ""}
-        ${!FAMILY.household_id ? "Also pick your household, so your clan can see who's grouped with who." : ""}
-      </p>
-      <button class="btn btn-secondary" style="width:auto" onclick="go('/security')">Go to Profile & Security</button>
+    <section class="card next-step">
+      <p class="next-step-kicker">Your next step</p>
+      <h2>${step.title}</h2>
+      <p>${step.text}</p>
+      <button class="btn btn-primary btn-block" onclick="go('${step.path}')">${step.button}</button>
     </section>`);
   }
 
@@ -1717,15 +1768,6 @@ route(/^\/$/, async () => {
       ${FAMILY.role === "admin" ? `<button class="btn btn-secondary" style="width:auto" onclick="go('/admin/events')">Manage Events</button>` : ""}
     </section>`);
 
-  // Shortcuts, in their own card at the very bottom. (Wishlists and messages belong to an
-  // event, so they're on each event above, not here.)
-  sections.push(`
-    <section class="card">
-      <h2>My Links</h2>
-      <div class="event-actions" style="margin-bottom:0">
-        <button class="btn btn-primary" onclick="go('/security')">Edit My Profile</button>
-      </div>
-    </section>`);
   if (FAMILY.role === "admin") {
     sections.push(`
     <section class="card">
@@ -1896,12 +1938,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
         ${extras}
       </dl>
       ${extras ? "" : `<p class="muted">Your clan admin hasn't added rules or other details yet.</p>`}
-      <div class="form-actions">
-        <button class="btn btn-primary" onclick="go('/events/${id}/clan')">View My Clan</button>
-        ${ev.i_am_participating ? `<button class="btn btn-primary" onclick="go('/events/${id}/wishlist')">My Wishlist</button>` : ""}
-        ${ev.i_am_participating ? `<button class="btn btn-primary" onclick="go('/events/${id}/messages')">View My Messages</button>` : ""}
-        ${isAdmin && ev.status !== "completed" ? `<button class="btn btn-secondary" onclick="go('/admin/events/${id}/edit')">Edit Details</button>` : ""}
-      </div>
+      ${ev.i_am_participating ? `<button class="btn btn-primary btn-block" onclick="go('/events/${id}/wishlist')">My Wishlist</button>` : ""}
     </section>
     ${mine && mine.assigned ? `
     <section class="card">
@@ -1921,6 +1958,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
       <div id="msg"></div>
       ${drawStatus ? `<div class="alert alert-ok">✅ Names are drawn! ${drawStatus.revealed} of ${drawStatus.matched} people have peeked.</div>` : ""}
       <div class="form-actions">
+        ${ev.status !== "completed" ? `<button class="btn btn-secondary" onclick="go('/admin/events/${id}/edit')">Edit Details</button>` : ""}
         ${ev.status === "open" ? `<button class="btn btn-primary" id="drawBtn">🎲 Draw Names</button>` : ""}
         ${ev.status === "matched" ? `<button class="btn btn-quiet" id="rerollBtn">Start Over (Re-Draw Names)</button>` : ""}
         ${ev.status !== "completed" ? `<button class="btn btn-quiet" id="archiveBtn">Archive Event</button>` : ""}
@@ -2105,7 +2143,7 @@ function confettiBurst(host) {
 }
 
 route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
-  const d = await api.get(`/events/${id}/wishlists/mine`);
+  const [d, a] = await Promise.all([api.get(`/events/${id}/wishlists/mine`), api.get(`/events/${id}/assignments/mine`)]);
   const full = d.items.length >= d.limit;
   const closed = d.archived || d.deadline_passed;
   render("My Wishlist", `
@@ -2120,6 +2158,12 @@ route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
     ${d.items.length
       ? `<div class="wish-grid" id="myWishGrid"></div>`
       : `<div class="card"><p class="muted" style="margin:0">${closed ? "Your list is empty." : "Your list is empty. Add your first gift idea!"}</p></div>`}
+    ${a.assigned && !d.archived ? `
+    <section class="card">
+      <h2>Your Secret Santa</h2>
+      <p class="muted">Want to give them a hint, or ask them something? They'll get your message, but you won't see who they are.</p>
+      <button class="btn btn-outline" style="width:auto" onclick="go('/events/${id}/messages/giver')">Message My Secret Santa</button>
+    </section>` : ""}
   `);
   const grid = document.getElementById("myWishGrid");
   if (grid) {
@@ -2151,18 +2195,22 @@ function wishRulesNote(d) {
 // Add / edit share one form; `item` is null when adding.
 function renderWishForm(eventId, d, item) {
   const editing = !!item;
+  const hadPhoto = editing && !!item.photo_url;
   render(editing ? "Edit Gift Idea" : "Add a Gift Idea", `
     <div id="msg"></div>
     ${wishRulesNote(d)}
-    <label for="iname">What would you love?</label>
+    <input id="iphoto" type="file" accept="image/*" class="visually-hidden">
+    <label for="iphoto" class="photo-drop">
+      <span class="photo-drop-preview" id="iphotoPreview">${hadPhoto ? `<img src="${esc(item.photo_url)}" alt="">` : "📷"}</span>
+      <span class="photo-drop-text" id="iphotoText">${hadPhoto ? "Change the photo" : "Take or choose a photo"}</span>
+      <span class="muted photo-drop-note">A photo can be all you add. Up to ${MAX_PHOTO_MB}MB.</span>
+    </label>
+    <label for="iname">What is it? <span class="muted">(you can skip this if you added a photo)</span></label>
     <input id="iname" maxlength="200" value="${esc(editing ? item.item_name : "")}">
-    <label for="idesc">Anything else they should know? <span class="muted">(optional)</span></label>
-    <textarea id="idesc" rows="4" maxlength="1000">${esc(editing ? item.description || "" : "")}</textarea>
-    <label for="ilink">Link to it online <span class="muted">(optional)</span></label>
+    <label for="idesc">Notes <span class="muted">(size, color, where to buy, optional)</span></label>
+    <textarea id="idesc" rows="3" maxlength="1000">${esc(editing ? item.description || "" : "")}</textarea>
+    <label for="ilink">Web link <span class="muted">(optional)</span></label>
     <input id="ilink" type="text" inputmode="url" maxlength="500" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(editing ? item.link_url || "" : "")}">
-    <label for="iphoto">${editing && item.photo_url ? "Replace photo" : "Photo"} <span class="muted">(optional, up to ${MAX_PHOTO_MB}MB)</span></label>
-    ${editing && item.photo_url ? `<div style="margin-bottom:.4rem">${wishThumbCell(item)}</div>` : ""}
-    <input id="iphoto" type="file" accept="image/*">
     <div class="form-actions">
       <button class="btn btn-primary" id="saveWishBtn">${editing ? "Save Changes" : "Add to My List"}</button>
       <button class="btn btn-quiet" id="cancelWishBtn">Cancel</button>
@@ -2170,6 +2218,18 @@ function renderWishForm(eventId, d, item) {
   `, { card: true });
   const backToList = () => go(`/events/${eventId}/wishlist`);
   document.getElementById("cancelWishBtn").onclick = backToList;
+  const photoInput = document.getElementById("iphoto");
+  photoInput.onchange = () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    if (photoTooBig(file)) { showError({ message: PHOTO_TOO_BIG }); photoInput.value = ""; return; }
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = URL.createObjectURL(file);
+    document.getElementById("iphotoPreview").replaceChildren(img);
+    document.getElementById("iphotoText").textContent = "Photo added ✓ Tap to change it";
+    document.getElementById("msg").innerHTML = "";
+  };
   // Fill in https:// as soon as they leave the field, so they see what will be saved.
   document.getElementById("ilink").onchange = (e) => {
     const link = normalizeUrl(e.target.value);
@@ -2182,6 +2242,9 @@ function renderWishForm(eventId, d, item) {
       if (link === null) { showError({ message: LINK_HELP }); window.scrollTo(0, 0); return; }
       const photo = document.getElementById("iphoto").files[0];
       if (photoTooBig(photo)) { showError({ message: PHOTO_TOO_BIG }); window.scrollTo(0, 0); return; }
+      if (!document.getElementById("iname").value.trim() && !photo && !hadPhoto) {
+        showError({ message: "Please type what the gift is, or add a photo of it." }); window.scrollTo(0, 0); return;
+      }
       const fd = new FormData();
       fd.append("item_name", document.getElementById("iname").value);
       fd.append("description", document.getElementById("idesc").value);

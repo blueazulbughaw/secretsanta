@@ -535,12 +535,13 @@ def test_wishlist_edit_via_form_replaces_photo_and_locks_when_bought(app, users,
     assert not old_file.exists()                      # replaced photo is cleaned up
     assert (tmp_path / edited["photo_url"].removeprefix("/static/")).exists()
 
-    # editing without a photo keeps the current one; blank name is rejected
+    # editing without a photo keeps the current one; a blank name is fine on a gift with a photo
     r = bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "Warm slippers"},
                   content_type="multipart/form-data")
     assert r.get_json()["item"]["photo_url"] == edited["photo_url"]
-    assert bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "  "},
-                     content_type="multipart/form-data").status_code == 400
+    r = bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "  "}, content_type="multipart/form-data")
+    assert r.status_code == 200 and r.get_json()["item"]["item_name"] == "Gift idea (see photo)"
+    bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "Warm slippers"}, content_type="multipart/form-data")
 
     # once someone buys it, the owner can no longer edit or delete it
     assert users[ADMIN_USER].post(f"/api/wishlists/{item['id']}/purchase").status_code == 200
@@ -2281,3 +2282,25 @@ def test_giftee_stays_a_surprise_until_the_reveal_has_played(users):
     assert peeked() == 1
     admin.post(f"/api/events/{eid}/complete")
     assert admin.post(f"/api/events/{eid}/assignments/mine/reveal").status_code == 400   # archived
+
+
+def test_a_gift_can_be_just_a_photo(app, users, tmp_path):
+    app.static_folder = str(tmp_path)
+    bob = users[BOB_USER]
+    eid = _drawn_event(users)["id"]
+    url = f"/api/events/{eid}/wishlists"
+    r = bob.post(url, data={"item_name": "", "photo": make_image("gift.png")}, content_type="multipart/form-data")
+    assert r.status_code == 201
+    item = r.get_json()["item"]
+    assert item["item_name"] == "Gift idea (see photo)" and item["photo_url"]
+    # no name and no photo: a plain message, nothing added
+    r = bob.post(url, data={"item_name": " "}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "or add a photo" in r.get_json()["error"]
+    plain = bob.post(url, json={"item_name": "Socks"}).get_json()["item"]
+    assert bob.patch(f"/api/wishlists/{plain['id']}", json={"item_name": ""}).status_code == 400
+    assert len(bob.get(f"{url}/mine").get_json()["items"]) == 2
+
+
+def test_people_stay_signed_in_for_90_days():
+    from app.config import Config
+    assert Config.JWT_DAYS == 90

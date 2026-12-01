@@ -21,11 +21,22 @@ def _form_or_json():
     return request.form if request.form else json_body()
 
 
-def _item_name(data):
+# A gift can be just a photo (snap it, done - no typing); it's listed under this name.
+PHOTO_ONLY_NAME = "Gift idea (see photo)"
+
+
+def _item_name(data, has_photo=False):
     name = clean_text(data.get("item_name"), ITEM_NAME_MAX, "The gift's name")
     if not name:
-        raise InputError("Please tell us what the gift is.")
+        if has_photo:
+            return PHOTO_ONLY_NAME
+        raise InputError("Please type what the gift is, or add a photo of it.")
     return name
+
+
+def _uploaded_photo():
+    photo = request.files.get("photo")
+    return photo if photo and photo.filename else None
 
 
 # "gift card", "giftcard", "Gift-Cards", "gift certificate", "e-gift voucher", a link to
@@ -117,7 +128,8 @@ def add_item(event_id):
         return jsonify({"error": f"Your list is full ({ev.wishlist_limit} gifts). "
                                  "Remove one to add another."}), 400
     data = _form_or_json()
-    name = _item_name(data)
+    photo = _uploaded_photo()
+    name = _item_name(data, has_photo=photo is not None)
     description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description", multiline=True)
     link_url = normalize_link_url(data.get("link_url")) or None
     price = parse_amount(data.get("price_estimate"), "price")
@@ -126,8 +138,7 @@ def add_item(event_id):
         return refused
 
     photo_path = None
-    photo = request.files.get("photo")
-    if photo and photo.filename:
+    if photo:
         try:
             photo_path = save_photo(photo, "wishlist")
         except ValueError as e:
@@ -199,7 +210,9 @@ def edit_item(item_id):
     if item.is_purchased:
         return jsonify({"error": "This gift has already been claimed and can't be changed anymore."}), 403
     data = _form_or_json()
-    name = _item_name(data) if "item_name" in data else item.item_name
+    photo = _uploaded_photo()
+    name = (_item_name(data, has_photo=photo is not None or bool(item.photo_path))
+            if "item_name" in data else item.item_name)
     description = item.description
     if "description" in data:
         description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description",
@@ -210,8 +223,7 @@ def edit_item(item_id):
     if refused:
         return refused
     old_photo = None
-    photo = request.files.get("photo")
-    if photo and photo.filename:
+    if photo:
         try:
             new_photo = save_photo(photo, "wishlist")
         except ValueError as e:

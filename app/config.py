@@ -40,7 +40,9 @@ class Config:
     OTP_MAX_ATTEMPTS = 5
     OTP_REQUESTS_PER_WINDOW = 3       # per phone number
     OTP_WINDOW_MINUTES = 15
-    JWT_DAYS = 7
+    # Long on purpose: older family members find being signed out the hardest part of the
+    # app. "Sign Out Other Devices" / a new password still end every session at once.
+    JWT_DAYS = 90
 
     # The bare domain (no scheme) the sign-in code SMS is bound to for WebOTP autofill
     # (see sms_service.py) - Android Chrome only auto-fills the code when the text ends

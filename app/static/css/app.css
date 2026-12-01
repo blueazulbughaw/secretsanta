@@ -725,3 +725,34 @@ body.reveal-open { overflow: hidden; }
   .ring-fill { animation-duration: 15s; }            /* the ring still shows time passing */
   .reveal-stage.is-final .reveal-gift { animation: none; }
 }
+
+/* Dashboard "Your next step": the one thing worth doing now (nextStep in app.js) */
+.next-step { border-left: 4px solid var(--yellow); }
+.next-step h2 { font-size: 1.35rem; margin: .1rem 0 .4rem; }
+.next-step p { margin: 0 0 .9rem; }
+.next-step-kicker { margin: 0 !important; font-size: .8rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+
+/* Gift form: a big "take or choose a photo" area in place of the browser's file button */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.photo-drop {
+  display: flex; flex-direction: column; align-items: center; gap: .35rem; max-width: 480px;
+  margin: .4rem 0 .6rem; padding: 1.1rem 1rem; text-align: center; cursor: pointer;
+  border: 2px dashed var(--line); border-radius: var(--radius); background: #FFFBFA;
+  font-weight: 600; transition: border-color .15s ease, background-color .15s ease;
+}
+.photo-drop:hover { border-color: var(--red); }
+.photo-drop:active { background: #FBEDEB; }
+.visually-hidden:focus-visible + .photo-drop { outline: 3px solid var(--red); outline-offset: 2px; }
+.photo-drop-preview { font-size: 2.4rem; line-height: 1; }
+.photo-drop-preview img { display: block; max-width: 180px; max-height: 140px; border-radius: var(--radius); object-fit: cover; }
+.photo-drop-text { font-size: 1.05rem; color: var(--red); }
+.photo-drop-note { font-weight: 400; font-size: .82rem; }
+
+/* "Larger text on this device" (Profile & Security): everything is sized in rem, so the
+   root size scales the whole app. */
+html.large-text { font-size: 21px; }
+@media (max-width: 780px) {
+  html.large-text input, html.large-text textarea, html.large-text select { font-size: 1rem; }
+}
