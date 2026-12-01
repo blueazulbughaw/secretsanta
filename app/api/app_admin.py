@@ -6,6 +6,8 @@ from ..models import (User, Family, FamilyMember, Household, Event, EventPartici
                       PushSubscription, OtpCode, JoinRequest)
 from ..middleware.auth import require_auth
 from ..services.photo_service import remove_photo
+from ..services.settings_service import phone_login_on, set_flag, PHONE_LOGIN
+from ..utils import json_body, parse_bool
 from .events import purge_event
 
 bp = Blueprint("app_admin", __name__)
@@ -132,3 +134,26 @@ def delete_user(user_id):
     for path in photos:
         remove_photo(path)
     return jsonify({"ok": True})
+
+
+@bp.get("/app-admin/settings")
+@require_auth
+def get_settings():
+    err = _require_app_admin()
+    if err:
+        return err
+    return jsonify({"phone_login": phone_login_on()})
+
+
+@bp.patch("/app-admin/settings")
+@require_auth
+def update_settings():
+    """App-wide switches. phone_login off = nobody can sign in with a texted code (each
+    clan admin can also turn it off just for their clan)."""
+    err = _require_app_admin()
+    if err:
+        return err
+    data = json_body()
+    if "phone_login" in data:
+        set_flag(PHONE_LOGIN, parse_bool(data["phone_login"], "Sign in with a texted code"))
+    return jsonify({"ok": True, "phone_login": phone_login_on()})

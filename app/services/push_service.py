@@ -47,7 +47,7 @@ def send_test(user_id):
             for s in PushSubscription.query.filter_by(user_id=user_id).all()]
     if not subs:
         return 0
-    payload = json.dumps({"title": "Secret Santa", "link_path": "/security",
+    payload = json.dumps({"title": "Secret Santa", "link_path": "/settings",
                           "body": "Notifications are working on this device."})
     private_key = current_app.config["VAPID_PRIVATE_KEY"]
     claims = {"sub": current_app.config.get("VAPID_SUBJECT") or "https://secretsanta.glad.codes"}
@@ -75,7 +75,7 @@ def send(notifications):
     jobs = []
     for n in notifications:
         payload = json.dumps({"id": n.id, "title": n.title, "body": n.body or "",
-                              "link_path": n.link_path or "/"})
+                              "link_path": n.link_path or "/", "family_id": n.family_id})
         jobs += [(sub, payload) for sub in by_user.get(n.user_id, [])]
     if not jobs:
         return

@@ -99,6 +99,7 @@ def create_event(family_id):
         wishlist_limit=5 if raw_limit in (None, "") else _parse_wishlist_limit(raw_limit),
         use_codenames=parse_bool(data.get("use_codenames"), "Codenames"),
         allow_same_household=parse_bool(data.get("allow_same_household"), "Same-household matches"),
+        live_draw=parse_bool(data.get("live_draw"), "Live draw"),
         status="open", created_by=g.user.id,
     )
     _apply_details(ev, data)
@@ -157,7 +158,7 @@ def update_event(event_id):
     data = json_body()
     # Once names are drawn the matching rules are locked; when/where/what to
     # bring and the rest of the details can still change.
-    rule_fields = ("wishlist_limit", "use_codenames", "allow_same_household")
+    rule_fields = ("wishlist_limit", "use_codenames", "allow_same_household", "live_draw")
     if ev.status == "matched" and any(f in data for f in rule_fields):
         return jsonify({"error": "Names are already drawn. Re-draw to change rules."}), 400
     if "name" in data:
@@ -177,6 +178,8 @@ def update_event(event_id):
         ev.use_codenames = parse_bool(data["use_codenames"], "Codenames")
     if "allow_same_household" in data:
         ev.allow_same_household = parse_bool(data["allow_same_household"], "Same-household matches")
+    if "live_draw" in data:
+        ev.live_draw = parse_bool(data["live_draw"], "Live draw")
     _apply_details(ev, data)
     if "game_master_id" in data:
         # The game master is picked from the people joining, and can change after the draw.

@@ -195,7 +195,8 @@ def new_join_code(family_id):
 # The on/off clan settings on Manage My Clan: field -> label for a bad-value error.
 CLAN_SWITCHES = {"open_wishlists": "Everyone sees every wishlist",
                  "allow_gift_cards": "Gift cards allowed",
-                 "show_past_events": "Members see past events"}
+                 "show_past_events": "Members see past events",
+                 "allow_phone_login": "Sign in with a texted code"}
 
 
 def _settings(fam):

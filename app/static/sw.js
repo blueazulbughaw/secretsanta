@@ -56,15 +56,16 @@ self.addEventListener("push", (e) => {
     icon: "/static/icon-192.png",
     badge: "/static/icon-192.png",
     tag: data.id ? `n${data.id}` : undefined,
-    data: { link: data.link_path || "/", id: data.id || null },
+    data: { link: data.link_path || "/", id: data.id || null, clan: data.family_id || null },
   }));
 });
 // Tapping it opens what it's about (reusing an open Secret Santa tab if there is one) and
 // marks it read in the bell.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const { link, id } = e.notification.data || {};
-  const url = new URL("/#" + (link || "/"), self.location.origin).href;
+  const { link, id, clan } = e.notification.data || {};
+  // ?clan= makes the app switch to the clan it's about (someone can be in several)
+  const url = new URL((clan ? `/?clan=${clan}` : "/") + "#" + (link || "/"), self.location.origin).href;
   e.waitUntil((async () => {
     if (id) fetch(`/api/notifications/${id}/read`, { method: "POST", credentials: "include" }).catch(() => {});
     const open = await clients.matchAll({ type: "window", includeUncontrolled: true });

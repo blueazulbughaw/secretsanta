@@ -30,9 +30,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   _login_fallback.html, sms_optin.html) in sync word for word - fields, button labels, consent
   text, and the country dropdown's option list; app.js overwrites the fallback on boot, so
   drift there is invisible in a real browser but visible to a non-JS reviewer. Every other
-  route still serves the plain empty shell. Users set or reset their password from Profile &
-  Security (resetting asks for the current password, except for a temporary admin-issued one).
-  Profile & Security also lets a member set/change their own phone number (PATCH
+  route still serves the plain empty shell. Users set or reset their password from Settings
+  (resetting asks for the current password, except for a temporary admin-issued one).
+  My Profile also lets a member set/change their own phone number (PATCH
   /auth/security, same uniqueness check as everywhere else a phone is entered) and pick
   their own household (PATCH /families/:id/my-household - the one Members-table field a
   member can set for themselves; everything else there stays admin-only) - a clan admin
@@ -95,6 +95,35 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   thread page says which event it is. The event's Messages page shows the two threads as toggles,
   "Message to my Giftee (<name>)" and "Message to my Secret Santa"; opening one closes the
   other, and the one you just sent from stays open. Notifications are links to what they're about.
+- Sidebar order: My Profile (top, above My Dashboard: photo, names, phone, household, about
+  me, likes, colors, what not to give) ... Settings (bottom: text size, notifications on this
+  device, password + Sign Out Other Devices, join another clan). Both are built by
+  `pageSecuritySetup(forced, which)`; a brand-new account that must set up gets both on one
+  page. `/security` only redirects to `/settings` (old links).
+- One clan at a time, everywhere: every page reads FAMILY (the active clan) and the bell is
+  scoped to it too (GET /notifications?family_id=X: that clan's plus ones about no clan). A
+  tapped phone notification opens `/?clan=ID#/...` (sw.js, family_id in the push payload) and
+  `pickFamily` switches to that clan. `navigate()` redraws if an older, slower page load
+  finishes after a newer one (that's how the old clan's dashboard used to show after a switch).
+- Live draw (event option "Draw names together, live", `events.live_draw`): for when everyone
+  is in one room. Draw Names sets `events.reveal_at` = draw + 20s
+  (`LIVE_DRAW_LEAD_SECONDS`); every open app polls GET /live-draw (every 2.5s while one of
+  their live events waits for names, else every 30s, only while visible) and shows the same
+  countdown (`startLiveReveal` -> `playGifteeReveal({endAt})`, synced with `server_now`),
+  then each person's own giftee at the same moment. Until reveal_at, GET assignments/mine
+  answers `waiting: true` with no name and POST .../reveal is a 409 - names never reach a
+  phone early. Start Over clears reveal_at. The draw notification says "Names are being
+  drawn now!" for these.
+- Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
+  Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
+  off for everyone and hides "Use a Text Code Instead" on the SPA sign-in (GET
+  /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
+  `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use
+  a code if any of their clans allows it. send-code AND verify-otp both enforce this. The
+  server-rendered fallback and /sms-optin pages still show the opt-in (Twilio reviews them).
+- Server: SQLALCHEMY_ENGINE_OPTIONS pool_pre_ping + pool_recycle - the live MySQL drops idle
+  connections, which made the first page load after a quiet spell fail ("MySQL server has
+  gone away").
 - Notifications also record what they're about (`family_id` / `event_id` /
   `announcement_id` on notifications): pass them to `notify()` / `notify_many()`
   (services/notification_service.py) for every new notification. Deleting an announcement,
@@ -164,7 +193,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   instead TAPPING the QR code shares the picture with the link in the text (joinQrHtml /
   wireJoinQr; saves it on a computer). The phone's long-press menu is off on it, because its
   "Share image" attaches the page address (/#/admin), not the registration link.
-- More than one clan: a person can be in several clans (Profile & Security > "Join another
+- More than one clan: a person can be in several clans (Settings > "Join another
   clan": shows the code's clan name first, then asks to join - same approval). The app shows one clan at a time: the sidebar
   brand becomes a "Clan" switcher once they're in 2+, and the choice is remembered per
   device (`pickFamily`/`switchClan` in app.js, localStorage `activeClanId`).
@@ -217,9 +246,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Wishlist priority is the order of the cards: no priority field anywhere; the owner
   long-presses a card on My Wishlist and drags it (`enableLongPressReorder`, saved with
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...
-  New gifts go to the bottom. The gift form leads with a big "Take or choose a photo" area, and a
-  photo alone is a whole gift (no name = "Gift idea (see photo)", `PHOTO_ONLY_NAME`); then
-  "What is it?", "Notes" (multiline) and "Web link".
+  New gifts go to the bottom. The gift form is "What is it?" (always required - a photo
+  alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", then an
+  optional photo picker.
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
   editable after the draw) and a "Dishes to bring" card. Dish sign-up opens only once names
   are drawn (status matched) and closes when the event is done; each attendee has ONE entry
@@ -239,12 +268,12 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   `InputError`, which create_app turns into a plain-language 400 - too-long text is refused,
   not silently cut. Page fields carry the same `maxlength`. Bad input must never be a 500
   (test_every_write_endpoint_rejects_bad_input_cleanly).
-- "Larger text on this device" (Profile & Security, localStorage `largeText`) sets
+- "Larger text on this device" (Settings, localStorage `largeText`) sets
   `html.large-text` (root 21px instead of 17px); size new things in rem so they scale with it.
 - Sessions last 90 days (`JWT_DAYS`) - being signed out is the hardest part for older family
   members. The cookie's JWT carries `users.session_version`; bumping it signs that person
   out everywhere (new password - which re-issues the current cookie - admin password reset,
-  removal from the clan, "Sign Out Other Devices" on Profile & Security). IP rate limits
+  removal from the clan, "Sign Out Other Devices" on Settings). IP rate limits
   (`otp_service.check_ip_rate_limit`) are counted in the `rate_limit_hits` table because
   production runs several app processes; the app refuses to start outside debug/testing
   with config.py's placeholder secrets.

@@ -1,5 +1,5 @@
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ..extensions import db
 from ..models import Event, EventParticipant, FamilyMember, Assignment
@@ -168,6 +168,11 @@ def solve_distinct(participants, allow_same_household=False, history=(), rng=Non
     raise MatchingError("No valid way to draw names with the current households.")
 
 
+# Seconds from the clan admin's Draw Names to the moment every phone shows its giftee:
+# ~5 to notice ("Get ready...") plus the 15-second countdown.
+LIVE_DRAW_LEAD_SECONDS = 20
+
+
 def generate_assignments(event: Event):
     """Validate, solve, persist in one transaction, notify. Idempotent-safe:
     DB unique constraints reject double inserts. Returns (people matched, how many
@@ -187,12 +192,18 @@ def generate_assignments(event: Event):
                 p.codename = name
         event.status = "matched"
         event.matched_at = datetime.utcnow()
+        # Live draw: every phone counts down to the same moment (a few seconds to notice,
+        # then the 15-second countdown) - see GET /live-draw.
+        event.reveal_at = (event.matched_at + timedelta(seconds=LIVE_DRAW_LEAD_SECONDS)
+                           if event.live_draw else None)
         db.session.commit()
     except Exception:
         db.session.rollback()
         raise
 
-    notify_many(list(matches), "assignment", "Names have been drawn! 🎁",
-                f"Tap to see who you're giving a gift to for {event.name}.",
+    notify_many(list(matches), "assignment",
+                "Names are being drawn now! 🎁" if event.live_draw else "Names have been drawn! 🎁",
+                f"Open the app to count down together for {event.name}." if event.live_draw
+                else f"Tap to see who you're giving a gift to for {event.name}.",
                 link_path=f"/events/{event.id}/my-person", family_id=event.family_id, event_id=event.id)
     return len(matches), repeated

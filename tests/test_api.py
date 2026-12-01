@@ -535,13 +535,12 @@ def test_wishlist_edit_via_form_replaces_photo_and_locks_when_bought(app, users,
     assert not old_file.exists()                      # replaced photo is cleaned up
     assert (tmp_path / edited["photo_url"].removeprefix("/static/")).exists()
 
-    # editing without a photo keeps the current one; a blank name is fine on a gift with a photo
+    # editing without a photo keeps the current one; a gift always needs a name
     r = bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "Warm slippers"},
                   content_type="multipart/form-data")
     assert r.get_json()["item"]["photo_url"] == edited["photo_url"]
-    r = bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "  "}, content_type="multipart/form-data")
-    assert r.status_code == 200 and r.get_json()["item"]["item_name"] == "Gift idea (see photo)"
-    bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "Warm slippers"}, content_type="multipart/form-data")
+    assert bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "  "},
+                     content_type="multipart/form-data").status_code == 400
 
     # once someone buys it, the owner can no longer edit or delete it
     assert users[ADMIN_USER].post(f"/api/wishlists/{item['id']}/purchase").status_code == 200
@@ -2097,7 +2096,7 @@ def test_send_me_a_test_pushes_only_to_my_own_devices(app, users, monkeypatch):
     r = bob.post("/api/push/test", json={})
     assert r.status_code == 200 and r.get_json()["sent"] == 1
     assert [e.rsplit("/", 1)[1] for e, _, _ in fake.sent] == ["bob-phone"]
-    assert fake.sent[0][1]["link_path"] == "/security"
+    assert fake.sent[0][1]["link_path"] == "/settings"
     assert _bell(bob) == before                                            # not saved in the bell
 
 
@@ -2135,7 +2134,8 @@ def test_clan_admin_can_limit_members_to_their_giftees_wishlist(users):
     assert admin.patch(f"/api/families/{fid}", json={"open_wishlists": "maybe"}).status_code == 400
     r = admin.patch(f"/api/families/{fid}", json={"open_wishlists": False})
     assert r.status_code == 200 and r.get_json()["family"] == {"id": fid, "name": "Test Fam", "open_wishlists": False,
-                                                                 "allow_gift_cards": True, "show_past_events": True}
+                                                                 "allow_gift_cards": True, "show_past_events": True,
+                                                                 "allow_phone_login": True}
     assert bob.get(f"/api/families/{fid}").get_json()["open_wishlists"] is False
 
     giftee = bob.get(f"/api/events/{eid}/assignments/mine").get_json()["giftee_user_id"]
@@ -2284,18 +2284,15 @@ def test_giftee_stays_a_surprise_until_the_reveal_has_played(users):
     assert admin.post(f"/api/events/{eid}/assignments/mine/reveal").status_code == 400   # archived
 
 
-def test_a_gift_can_be_just_a_photo(app, users, tmp_path):
+def test_a_gift_needs_a_name_even_with_a_photo(app, users, tmp_path):
     app.static_folder = str(tmp_path)
     bob = users[BOB_USER]
     eid = _drawn_event(users)["id"]
     url = f"/api/events/{eid}/wishlists"
     r = bob.post(url, data={"item_name": "", "photo": make_image("gift.png")}, content_type="multipart/form-data")
-    assert r.status_code == 201
-    item = r.get_json()["item"]
-    assert item["item_name"] == "Gift idea (see photo)" and item["photo_url"]
-    # no name and no photo: a plain message, nothing added
-    r = bob.post(url, data={"item_name": " "}, content_type="multipart/form-data")
-    assert r.status_code == 400 and "or add a photo" in r.get_json()["error"]
+    assert r.status_code == 400 and r.get_json()["error"] == "Please type what the gift is."
+    r = bob.post(url, data={"item_name": "Mug", "photo": make_image("gift.png")}, content_type="multipart/form-data")
+    assert r.status_code == 201 and r.get_json()["item"]["photo_url"]
     plain = bob.post(url, json={"item_name": "Socks"}).get_json()["item"]
     assert bob.patch(f"/api/wishlists/{plain['id']}", json={"item_name": ""}).status_code == 400
     assert len(bob.get(f"{url}/mine").get_json()["items"]) == 2
@@ -2304,3 +2301,96 @@ def test_a_gift_can_be_just_a_photo(app, users, tmp_path):
 def test_people_stay_signed_in_for_90_days():
     from app.config import Config
     assert Config.JWT_DAYS == 90
+
+
+def test_live_draw_counts_down_together_then_shows_everyone_at_once(users):
+    from datetime import datetime, timedelta
+    from app.models import Event
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    members = admin.get(f"/api/families/{fam['id']}/members").get_json()
+    for i, m in enumerate(members):
+        h = admin.post(f"/api/families/{fam['id']}/households", json={"name": f"L{i}"}).get_json()["household"]
+        admin.patch(f"/api/families/{fam['id']}/members/{m['membership_id']}", json={"household_id": h["id"]})
+    ev = admin.post(f"/api/families/{fam['id']}/events", json={
+        "name": "Live", "event_date": future_date(5), "live_draw": True}).get_json()["event"]
+    assert ev["live_draw"] is True
+    admin.put(f"/api/events/{ev['id']}/participants", json={"user_ids": [m["user"]["id"] for m in members]})
+    # before the draw: phones watch closely, nothing to show yet
+    r = bob.get("/api/live-draw").get_json()
+    assert r["watching"] is True and r["draws"] == [] and r["server_now"] > 0
+
+    assert admin.post(f"/api/events/{ev['id']}/assignments/generate").status_code == 200
+    r = bob.get("/api/live-draw").get_json()
+    assert [d["event_id"] for d in r["draws"]] == [ev["id"]]
+    assert 15_000 <= r["draws"][0]["reveal_at"] - r["server_now"] <= 20_000
+    # nobody gets a name before the shared moment, and can't mark it seen early
+    mine = bob.get(f"/api/events/{ev['id']}/assignments/mine").get_json()
+    assert mine["waiting"] is True and mine["giftee_display_name"] is None and mine["giftee_user_id"] is None
+    assert bob.post(f"/api/events/{ev['id']}/assignments/mine/reveal").status_code == 409
+
+    e = db.session.get(Event, ev["id"])
+    e.reveal_at = datetime.utcnow() - timedelta(seconds=1)
+    db.session.commit()
+    mine = bob.get(f"/api/events/{ev['id']}/assignments/mine").get_json()
+    assert not mine.get("waiting") and mine["giftee_display_name"]
+    assert bob.post(f"/api/events/{ev['id']}/assignments/mine/reveal").status_code == 200
+    assert bob.get("/api/live-draw").get_json()["draws"] == []        # seen it: no more countdown
+
+    # Start Over clears the shared moment; the rule can't change once drawn
+    assert admin.patch(f"/api/events/{ev['id']}", json={"live_draw": False}).status_code == 400
+    assert admin.delete(f"/api/events/{ev['id']}/assignments").status_code == 200
+    assert db.session.get(Event, ev["id"]).reveal_at is None
+    # an ordinary event never waits
+    plain = _drawn_event(users)
+    assert not bob.get(f"/api/events/{plain['id']}/assignments/mine").get_json().get("waiting")
+
+
+def test_phone_sign_in_can_be_turned_off_by_the_app_admin_and_per_clan(app, users, capsys):
+    from app.models import User
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    bob.patch("/api/auth/security", json={"phone": "(555) 010-2222"})
+    anon = app.test_client()
+    assert anon.get("/api/auth/options").get_json() == {"phone_login": True}
+    assert anon.post("/api/auth/send-code", json={"phone": "5550102222"}).status_code == 200
+
+    # the clan admin's switch
+    assert admin.get(f"/api/families/{fam['id']}").get_json()["allow_phone_login"] is True
+    assert bob.patch(f"/api/families/{fam['id']}", json={"allow_phone_login": False}).status_code == 403
+    assert admin.patch(f"/api/families/{fam['id']}", json={"allow_phone_login": False}).status_code == 200
+    r = anon.post("/api/auth/send-code", json={"phone": "5550102222"})
+    assert r.status_code == 403 and "username and password" in r.get_json()["error"]
+    code = re.findall(r"code for \+15550102222: (\d{6})", capsys.readouterr().out)[-1]
+    assert anon.post("/api/auth/verify-otp", json={"phone": "5550102222", "code": code}).status_code == 403
+    admin.patch(f"/api/families/{fam['id']}", json={"allow_phone_login": True})
+
+    # the app admin's switch, for everyone
+    assert bob.patch("/api/app-admin/settings", json={"phone_login": False}).status_code == 403
+    User.query.filter_by(username=ADMIN_USER).first().is_app_admin = True
+    db.session.commit()
+    assert admin.get("/api/app-admin/settings").get_json() == {"phone_login": True}
+    assert admin.patch("/api/app-admin/settings", json={"phone_login": "maybe"}).status_code == 400
+    assert admin.patch("/api/app-admin/settings", json={"phone_login": False}).get_json()["phone_login"] is False
+    assert anon.get("/api/auth/options").get_json() == {"phone_login": False}
+    r = anon.post("/api/auth/send-code", json={"phone": "5550102222"})
+    assert r.status_code == 403 and "turned off" in r.get_json()["error"]
+    # passwords still work
+    assert app.test_client().post("/api/auth/login-password",
+                                  json={"username": BOB_USER, "password": PASSWORD}).status_code == 200
+
+
+def test_the_bell_shows_only_the_active_clans_notifications(app, users):
+    from app.services.notification_service import notify
+    from app.models import User
+    fam, bob = users["_family"], users[BOB_USER]
+    uid = User.query.filter_by(username=BOB_USER).first().id
+    notify(uid, "announcement", "Here", "x", link_path="/", family_id=fam["id"])
+    notify(uid, "announcement", "Elsewhere", "x", link_path="/", family_id=fam["id"] + 999)
+    notify(uid, "system", "Everywhere", "x", link_path="/")
+    titles = lambda url: {n["title"] for n in bob.get(url).get_json()["items"]}
+    assert {"Here", "Elsewhere", "Everywhere"} <= titles("/api/notifications")
+    scoped = titles(f"/api/notifications?family_id={fam['id']}")
+    assert "Here" in scoped and "Everywhere" in scoped and "Elsewhere" not in scoped
+    assert bob.post(f"/api/notifications/read-all?family_id={fam['id']}").status_code == 200
+    left = [n for n in bob.get("/api/notifications").get_json()["items"] if not n["is_read"]]
+    assert [n["title"] for n in left] == ["Elsewhere"]
+    assert bob.get("/api/notifications?family_id=abc").status_code == 400

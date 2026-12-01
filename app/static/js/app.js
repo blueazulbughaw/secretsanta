@@ -1,6 +1,6 @@
 /* Secret Santa SPA — hash router + pages. No frameworks, no build step. */
 
-// "Larger text on this device" (Profile & Security). Set before the first render so the
+// "Larger text on this device" (Settings). Set before the first render so the
 // page never jumps from small to large.
 const LARGE_TEXT_KEY = "largeText";
 document.documentElement.classList.toggle("large-text", localStorage.getItem(LARGE_TEXT_KEY) === "1");
@@ -153,6 +153,7 @@ function render(title, html, { wide = false, card = false } = {}) {
 }
 
 const NAV = [
+  { key: "profile", label: "My Profile", href: "/profile" },
   { key: "dashboard", label: "My Dashboard", href: "/" },
   { key: "events", label: "Events", href: "/events" },
   { key: "wishlist", label: "My Wishlist", href: "/wishlist" },
@@ -164,7 +165,7 @@ const NAV = [
     { key: "announce", href: "/admin/announce", label: "Post Announcement" },
   ] },
   { key: "app-admin", label: "All Clans", href: "/app-admin", appAdminOnly: true },
-  { key: "security", label: "Profile & Security", href: "/security" },
+  { key: "settings", label: "Settings", href: "/settings" },
 ];
 
 function navHref(item) {
@@ -372,7 +373,7 @@ async function signOut() {
   await api.post("/auth/logout");
   location.reload();
 }
-// Profile & Security's "Notifications on this device" card
+// Settings' "Notifications on this device" card
 async function wirePushCard() {
   const state = document.getElementById("pushState");
   const btn = document.getElementById("pushBtn");
@@ -425,6 +426,12 @@ function rememberClan(id) {
   try { localStorage.setItem(ACTIVE_CLAN_KEY, String(id)); } catch (_) {}
 }
 function pickFamily() {
+  // A tapped phone notification opens /?clan=ID#/... - go to the clan it's about
+  const asked = Number(new URLSearchParams(location.search).get("clan"));
+  if (asked) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    if (ME.families.some(f => f.id === asked)) rememberClan(asked);
+  }
   let saved = null;
   try { saved = Number(localStorage.getItem(ACTIVE_CLAN_KEY)); } catch (_) {}
   return ME.families.find(f => f.id === saved) || ME.families[0];
@@ -434,6 +441,7 @@ function switchClan(id) {
   if (!fam || fam === FAMILY) return;
   FAMILY = fam;
   rememberClan(fam.id);
+  refreshBadge();
   // Every page is about the active clan, so start over on its dashboard
   if ((location.hash.replace(/^#/, "") || "/") === "/") navigate(); else go("/");
 }
@@ -644,9 +652,13 @@ function annTable(anns) {
     </div>`;
 }
 
+// The bell shows only the active clan's notifications (and ones not about any clan)
+function notifUrl(path = "/notifications") {
+  return FAMILY ? `${path}?family_id=${FAMILY.id}` : path;
+}
 async function refreshBadge() {
   try {
-    const n = await api.get("/notifications");
+    const n = await api.get(notifUrl());
     $badge.hidden = n.unread === 0;
     $badge.textContent = n.unread;
   } catch (_) {}
@@ -667,7 +679,17 @@ function goToDashboardAfterSignIn() {
   boot();
 }
 
+// Pages load data before drawing, so a slow older page (e.g. the old clan's dashboard right
+// after switching clans) could finish last and draw over the newer one. Each navigation
+// gets a number; one that finishes after a newer one has drawn just draws the page again.
+let navSeq = 0, navDrawn = 0;
 async function navigate() {
+  const seq = ++navSeq;
+  await navigateOnce();
+  if (seq < navDrawn) return navigate();
+  navDrawn = Math.max(navDrawn, seq);
+}
+async function navigateOnce() {
   // Every route below assumes a signed-in ME (several read ME.user or FAMILY directly,
   // with no auth check of their own - boot() is normally the only gatekeeper). navigate()
   // is also wired to the hashchange event though, so anything that fires a hashchange
@@ -753,6 +775,7 @@ async function boot() {
   $shell.classList.add("authed");
   refreshBadge();
   resyncPush();
+  checkLiveDraw();
 }
 
 // A password input with a show/hide eye button - used for every password field, typed-in
@@ -851,6 +874,11 @@ function pageLogin() {
     } catch (e) { showError(e); }
   };
   document.getElementById("useCodeBtn").onclick = () => pagePhoneEntry();
+  // The app admin can turn texted codes off for everyone (All Clans > Sign-in)
+  api.get("/auth/options").then(o => {
+    const b = document.getElementById("useCodeBtn");
+    if (b && !o.phone_login) b.hidden = true;
+  }).catch(() => {});
   document.getElementById("joinClanBtn").onclick = () => pageJoinClan();
   document.getElementById("createClanBtn").onclick = () => {
     // Starting a brand-new clan, not joining one - clear any code left over from a
@@ -1308,7 +1336,11 @@ function pageForcedPasswordChange() {
   };
 }
 
-async function pageSecuritySetup(forced) {
+// My Profile (what the clan sees) and Settings (text size, notifications, password, other
+// clans) are two pages built here; a brand-new account that must set things up gets both.
+async function pageSecuritySetup(forced, which = "profile") {
+  const showProfile = forced || which === "profile";
+  const showSettings = forced || which === "settings";
   // A brand-new account has to set a password first, so that card leads (and
   // holds the primary button); otherwise the profile leads.
   const canEditName = !ME.user.full_name || FAMILY?.role === "admin" || ME.user.is_app_admin;
@@ -1317,7 +1349,7 @@ async function pageSecuritySetup(forced) {
   // at, so Save can tell whether either one actually changed.
   const originalPhoneNational = nationalPartOf(ME.user.phone);
   const originalPhoneCountry = guessCountryIso(ME.user.phone);
-  const households = FAMILY ? await api.get(`/families/${FAMILY.id}/households`) : [];
+  const households = FAMILY && showProfile ? await api.get(`/families/${FAMILY.id}/households`) : [];
   const houseOpts = `<option value="">Not in a household yet</option>` +
     households.map(h => `<option value="${h.id}" ${h.id === FAMILY?.household_id ? "selected" : ""}>${esc(h.name)}</option>`).join("");
   const profileCard = `
@@ -1410,13 +1442,19 @@ async function pageSecuritySetup(forced) {
       <button class="btn btn-secondary" id="pushBtn" hidden></button>
       <button class="btn btn-secondary" id="pushTestBtn" style="margin-top:.5rem" hidden>Send Me a Test</button>
     </section>`;
-  render("Profile & Security", `
-    ${forced ? passwordCard + profileCard : profileCard + passwordCard}
-    ${textCard}
-    ${pushCard}
-    ${joinCard}
-  `);
-  if (pushCard) wirePushCard();
+  render(forced ? "Set Up Your Account" : showProfile ? "My Profile" : "Settings",
+    forced ? passwordCard + profileCard
+      : showProfile ? profileCard
+      : textCard + pushCard + passwordCard + joinCard);
+  if (pushCard && showSettings) wirePushCard();
+  const othersBtn = document.getElementById("signOutOthersBtn");
+  if (othersBtn) othersBtn.onclick = async () => {
+    const msg = document.getElementById("othersMsg");
+    try {
+      await api.post("/auth/sign-out-others");
+      msg.innerHTML = alertBox("Done - you're signed out everywhere except here.", true);
+    } catch (e) { msg.innerHTML = alertBox(e.message); }
+  };
   const largeBox = document.getElementById("largeText");
   if (largeBox) largeBox.onchange = () => {
     localStorage.setItem(LARGE_TEXT_KEY, largeBox.checked ? "1" : "0");
@@ -1444,6 +1482,8 @@ async function pageSecuritySetup(forced) {
     } catch (e) { document.getElementById("joinMsg").innerHTML = alertBox(e.message); }
   };
   wirePasswordToggles();
+  if (showSettings) wirePasswordSave(forced, hasPw);
+  if (!showProfile) return;
   document.getElementById("profilePhoneCountry").onchange = () => {
     // A number already on file shows with its real "+<code>" prefix (see guessCountryIso
     // above), and that leading "+" always wins over whichever country is selected - so
@@ -1494,15 +1534,6 @@ async function pageSecuritySetup(forced) {
     };
   };
   drawColors();
-
-  const othersBtn = document.getElementById("signOutOthersBtn");
-  if (othersBtn) othersBtn.onclick = async () => {
-    const msg = document.getElementById("othersMsg");
-    try {
-      await api.post("/auth/sign-out-others");
-      msg.innerHTML = alertBox("Done - you're signed out everywhere except here.", true);
-    } catch (e) { msg.innerHTML = alertBox(e.message); }
-  };
 
   document.getElementById("photoInput").onchange = async (e) => {
     const file = e.target.files[0];
@@ -1575,6 +1606,9 @@ async function pageSecuritySetup(forced) {
       document.getElementById("nameMsg").innerHTML = alertBox(e.message);
     }
   };
+}
+
+function wirePasswordSave(forced, hasPw) {
   document.getElementById("savePwBtn").onclick = async () => {
     const mismatch = passwordMismatchError("newPassword");
     if (mismatch) return document.getElementById("pwMsg").innerHTML = alertBox(mismatch.message);
@@ -1593,7 +1627,10 @@ async function pageSecuritySetup(forced) {
   };
 }
 
-route(/^\/security$/, () => pageSecuritySetup(false));
+route(/^\/profile$/, () => pageSecuritySetup(false, "profile"));
+route(/^\/settings$/, () => pageSecuritySetup(false, "settings"));
+// Old links (notifications, bookmarks) to the page that used to hold both
+route(/^\/security$/, () => { location.replace("#/settings"); });
 
 // Asked to join a clan with its code, and a clan admin hasn't let them in yet
 function pageWaitingForApproval() {
@@ -1671,7 +1708,8 @@ const NOT_JOINING_ADMIN = "You're not joining any upcoming events right now.";
 // One upcoming event on the dashboard. `d` is my assignment there (null when I'm not in it).
 function dashEventBlock(e, d) {
   const gifteeHtml = !d ? `<span class="muted">You're not in this event.</span>`
-    : !d.assigned ? `<span class="muted">${esc(d.message)}</span>`
+    : !d.assigned ? `<span class="muted">${e.live_draw && e.status === "open"
+        ? "Names are drawn live, together. Keep the app open!" : esc(d.message)}</span>`
     : gifteeLink(e, d);
   return `
     <div class="event-block">
@@ -1707,14 +1745,14 @@ function nextStep(upcoming, mine, wishes) {
     title: "Add to your wishlist",
     text: `So your Secret Santa knows what to get you for ${esc(empty.e.name)}.`
       + (empty.w.deadline ? ` Please add your gifts by <strong>${esc(fmtEventDate(empty.w.deadline))}</strong>.` : "")
-      + " A photo of it is enough.",
+      ,
     button: "Add a Gift Idea", path: `/events/${empty.e.id}/wishlist/new`,
   };
   if (!ME.user.phone || !FAMILY.household_id) return {
     title: "Finish setting up your account",
     text: [!ME.user.phone ? "Add your phone number so you can sign in with a texted code instead of a password." : "",
            !FAMILY.household_id ? "Pick your household, so your clan can see who's grouped with who." : ""].join(" "),
-    button: "Go to Profile & Security", path: "/security",
+    button: "Go to My Profile", path: "/profile",
   };
   const shop = live.find(x => x.d.assigned);
   if (shop) return {
@@ -1971,8 +2009,10 @@ route(/^\/events\/(\d+)$/, async (id) => {
   if (deleteEventBtn) deleteEventBtn.onclick = () => deleteEvent(ev, () => go("/admin/events"));
   const drawBtn = document.getElementById("drawBtn");
   if (drawBtn) drawBtn.onclick = async () => {
+    if (ev.live_draw && !confirm("Live draw: everyone with the app open sees the countdown now, and their giftee in 20 seconds. Is everyone ready?")) return;
     try {
       const r = await api.post(`/events/${id}/assignments/generate`);
+      if (ev.live_draw) { checkLiveDraw(); return; }
       const repeat = r.repeated
         ? ` Heads up: ${r.repeated} ${r.repeated === 1 ? "person has" : "people have"} the same giftee as in an earlier event, because there aren't enough people to avoid it.` : "";
       document.getElementById("msg").innerHTML = alertBox(`🎉 Done! ${r.matched} people matched.${repeat}`, true);
@@ -1999,6 +2039,11 @@ route(/^\/events\/(\d+)$/, async (id) => {
 route(/^\/events\/(\d+)\/my-person$/, async (id) => {
   const [d, ev] = await Promise.all([api.get(`/events/${id}/assignments/mine`), api.get(`/events/${id}`)]);
   if (!d.assigned) return render("My Giftee", `<div class="card center"><p>${esc(d.message)}</p></div>`);
+  if (d.waiting) {
+    // Live draw still counting down: join everyone else's countdown
+    render("My Giftee", `<div class="card center"><p>Names are being drawn for ${esc(ev.name)}. Everyone sees theirs at the same moment!</p></div>`);
+    return startLiveReveal(Number(id), d.reveal_at - d.server_now + Date.now());
+  }
   const archived = ev.status === "completed";
   const firstLook = !d.revealed && !archived;
   // The names that flick past during the countdown (fetched first, so the page under it
@@ -2017,29 +2062,87 @@ route(/^\/events\/(\d+)\/my-person$/, async (id) => {
   `, { card: true });
   if (!firstLook) return;
   // First look: play the countdown over the page, then remember it's been seen.
-  playGifteeReveal(d.giftee_display_name, people.filter(u => u.id !== ME.user.id).map(u => u.display_name),
-    () => api.post(`/events/${id}/assignments/mine/reveal`).catch(() => {}));
+  playGifteeReveal({
+    getName: async () => d.giftee_display_name,
+    otherNames: people.filter(u => u.id !== ME.user.id).map(u => u.display_name),
+    onRevealed: () => api.post(`/events/${id}/assignments/mine/reveal`).catch(() => {}),
+  });
 });
 
-// The 15-second countdown that reveals someone's giftee the first time they look. Runs on
-// the clock (not frame counts) so a backgrounded tab still finishes on time; leaving the
-// page part-way stops it without counting as seen. `onRevealed` runs as the name appears.
+// ---------- live draw ----------
+// An event with "Draw names together, live": when the clan admin taps Draw Names, every
+// phone with the app open (any page) gets the same countdown, ending at the same moment
+// (the server's reveal_at, adjusted for this phone's clock), and then its own giftee.
+// The app asks GET /live-draw every few seconds while such an event is waiting for names,
+// and about twice a minute otherwise.
+const LIVE_OPEN = new Set();
+let liveTimer = 0;
+async function checkLiveDraw() {
+  clearTimeout(liveTimer);
+  if (!ME?.authenticated || !FAMILY) return;
+  let watching = false;
+  if (document.visibilityState === "visible") {
+    try {
+      const r = await api.get("/live-draw");
+      watching = r.watching;
+      const offset = r.server_now - Date.now();
+      for (const dr of r.draws) startLiveReveal(dr.event_id, dr.reveal_at - offset);
+    } catch (_) { /* offline for a moment - try again next time */ }
+  }
+  liveTimer = setTimeout(checkLiveDraw, watching ? 2500 : 30000);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkLiveDraw(); });
+
+async function startLiveReveal(eventId, endAt) {
+  if (LIVE_OPEN.has(eventId)) return;
+  LIVE_OPEN.add(eventId);
+  const ev = await api.get(`/events/${eventId}`).catch(() => null);
+  const people = ev && !ev.use_codenames ? await api.get(`/events/${eventId}/attendees`).catch(() => []) : [];
+  playGifteeReveal({
+    endAt,
+    kicker: "Everyone's names are being drawn…",
+    otherNames: people.filter(u => u.id !== ME.user.id).map(u => u.display_name),
+    // Asked for right at the shared moment; a phone whose clock runs a little fast just
+    // asks again until the server says it's time.
+    getName: async () => {
+      for (let i = 0; i < 20; i++) {
+        const d = await api.get(`/events/${eventId}/assignments/mine`).catch(() => null);
+        if (d && d.assigned && !d.waiting) return d.giftee_display_name;
+        await new Promise(r => setTimeout(r, 400));
+      }
+      return null;
+    },
+    onRevealed: () => api.post(`/events/${eventId}/assignments/mine/reveal`).catch(() => {}),
+    onClose: (revealed) => {
+      LIVE_OPEN.delete(eventId);
+      if (revealed) navigate();       // the page underneath now shows the name
+    },
+  });
+}
+
+// The countdown that reveals someone's giftee: 15 seconds the first time they look, or, in
+// a live draw, until the shared `endAt` (Date.now() time). Runs on the clock (not frame
+// counts) so a backgrounded tab still finishes on time; leaving the page part-way stops it
+// without counting as seen. `getName` gives the name at the end, `onRevealed` runs as it
+// appears and `onClose(revealed)` when the overlay goes away.
 const REVEAL_SECONDS = 15;
 const SHUFFLE_EMOJI = ["🎁", "🎄", "⭐", "🎅", "❄️", "🔔", "🦌", "🍪"];
-function playGifteeReveal(name, otherNames, onRevealed) {
+function playGifteeReveal({ getName, otherNames, onRevealed, onClose = () => {},
+                           endAt = Date.now() + REVEAL_SECONDS * 1000,
+                           kicker = "Drawing your giftee…" }) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pool = otherNames.length > 1 ? otherNames : SHUFFLE_EMOJI;
   const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (_) { /* not supported */ } };
   const stage = h(`
     <div class="reveal-stage" role="dialog" aria-modal="true" aria-label="Revealing your giftee">
       <div class="reveal-countdown">
-        <p class="reveal-kicker">Drawing your giftee…</p>
+        <p class="reveal-kicker">${esc(kicker)}</p>
         <div class="reveal-ring">
           <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle class="ring-track" cx="60" cy="60" r="54"></circle>
             <circle class="ring-fill" cx="60" cy="60" r="54"></circle>
           </svg>
-          <span class="reveal-count">${REVEAL_SECONDS}</span>
+          <span class="reveal-count">${Math.max(1, Math.ceil((endAt - Date.now()) / 1000))}</span>
         </div>
         <div class="reveal-gift" aria-hidden="true">🎁</div>
         <p class="reveal-shuffle" aria-hidden="true">&nbsp;</p>
@@ -2056,13 +2159,19 @@ function playGifteeReveal(name, otherNames, onRevealed) {
   const countEl = $(".reveal-count"), shuffleEl = $(".reveal-shuffle");
   stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "ease-out" });
 
-  const start = performance.now();
-  let shown = REVEAL_SECONDS, lastShuffle = 0, raf = 0, revealed = false, closeTimer = 0;
+  const startAt = Date.now();
+  const total = Math.max(endAt - startAt, 1);
+  const ring = $(".ring-fill");
+  ring.style.animation = "none";      // drawn from the clock below, so it matches endAt
+  let shown = Infinity, lastShuffle = 0, raf = 0, revealed = false, closeTimer = 0, closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     cancelAnimationFrame(raf);
     clearTimeout(closeTimer);
     window.removeEventListener("hashchange", close);
     document.body.classList.remove("reveal-open");
+    onClose(revealed);
     if (!stage.isConnected) return;
     stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 150 : 300, easing: "ease-in" })
       .finished.then(() => stage.remove(), () => stage.remove());
@@ -2074,8 +2183,11 @@ function playGifteeReveal(name, otherNames, onRevealed) {
     : [{ transform: `scale(${big ? 1.6 : 1.35})`, opacity: .35 }, { transform: "scale(1)", opacity: 1 }],
     { duration: 450, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
 
-  const reveal = () => {
+  const reveal = async () => {
     revealed = true;
+    const name = await getName();
+    if (closed) return;
+    if (!name) { revealed = false; close(); return; }
     $(".reveal-countdown").hidden = true;
     $(".reveal-result").hidden = false;
     const finalEl = $(".reveal-final");
@@ -2094,8 +2206,10 @@ function playGifteeReveal(name, otherNames, onRevealed) {
   };
 
   const tick = (now) => {
-    const elapsed = (now - start) / 1000;
-    const left = Math.ceil(REVEAL_SECONDS - elapsed);
+    const t = Date.now();
+    const elapsed = (t - startAt) / 1000;
+    const left = Math.ceil((endAt - t) / 1000);
+    ring.style.strokeDashoffset = String(339.3 * Math.min((t - startAt) / total, 1));
     if (left < shown && left > 0) {
       shown = left;
       countEl.textContent = left;
@@ -2104,13 +2218,13 @@ function playGifteeReveal(name, otherNames, onRevealed) {
     }
     // The names flick past quickly at first, then slow down toward the reveal.
     if (!reduce) {
-      const gap = 70 + 420 * Math.pow(Math.min(elapsed / REVEAL_SECONDS, 1), 2);
+      const gap = 70 + 420 * Math.pow(Math.min(elapsed * 1000 / total, 1), 2);
       if (now - lastShuffle > gap) {
         lastShuffle = now;
         shuffleEl.textContent = pool[Math.floor(Math.random() * pool.length)];
       }
     }
-    if (elapsed >= REVEAL_SECONDS) { if (!revealed) reveal(); return; }
+    if (t >= endAt) { if (!revealed) reveal(); return; }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -2199,18 +2313,19 @@ function renderWishForm(eventId, d, item) {
   render(editing ? "Edit Gift Idea" : "Add a Gift Idea", `
     <div id="msg"></div>
     ${wishRulesNote(d)}
-    <input id="iphoto" type="file" accept="image/*" class="visually-hidden">
-    <label for="iphoto" class="photo-drop">
-      <span class="photo-drop-preview" id="iphotoPreview">${hadPhoto ? `<img src="${esc(item.photo_url)}" alt="">` : "📷"}</span>
-      <span class="photo-drop-text" id="iphotoText">${hadPhoto ? "Change the photo" : "Take or choose a photo"}</span>
-      <span class="muted photo-drop-note">A photo can be all you add. Up to ${MAX_PHOTO_MB}MB.</span>
-    </label>
-    <label for="iname">What is it? <span class="muted">(you can skip this if you added a photo)</span></label>
+    <label for="iname">What is it?</label>
     <input id="iname" maxlength="200" value="${esc(editing ? item.item_name : "")}">
     <label for="idesc">Notes <span class="muted">(size, color, where to buy, optional)</span></label>
     <textarea id="idesc" rows="3" maxlength="1000">${esc(editing ? item.description || "" : "")}</textarea>
     <label for="ilink">Web link <span class="muted">(optional)</span></label>
     <input id="ilink" type="text" inputmode="url" maxlength="500" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(editing ? item.link_url || "" : "")}">
+    <label for="iphoto">Photo <span class="muted">(optional)</span></label>
+    <input id="iphoto" type="file" accept="image/*" class="visually-hidden">
+    <label for="iphoto" class="photo-drop">
+      <span class="photo-drop-preview" id="iphotoPreview">${hadPhoto ? `<img src="${esc(item.photo_url)}" alt="">` : "📷"}</span>
+      <span class="photo-drop-text" id="iphotoText">${hadPhoto ? "Change the photo" : "Take or choose a photo"}</span>
+      <span class="muted photo-drop-note">Up to ${MAX_PHOTO_MB}MB.</span>
+    </label>
     <div class="form-actions">
       <button class="btn btn-primary" id="saveWishBtn">${editing ? "Save Changes" : "Add to My List"}</button>
       <button class="btn btn-quiet" id="cancelWishBtn">Cancel</button>
@@ -2242,8 +2357,8 @@ function renderWishForm(eventId, d, item) {
       if (link === null) { showError({ message: LINK_HELP }); window.scrollTo(0, 0); return; }
       const photo = document.getElementById("iphoto").files[0];
       if (photoTooBig(photo)) { showError({ message: PHOTO_TOO_BIG }); window.scrollTo(0, 0); return; }
-      if (!document.getElementById("iname").value.trim() && !photo && !hadPhoto) {
-        showError({ message: "Please type what the gift is, or add a photo of it." }); window.scrollTo(0, 0); return;
+      if (!document.getElementById("iname").value.trim()) {
+        showError({ message: "Please type what the gift is." }); window.scrollTo(0, 0); return;
       }
       const fd = new FormData();
       fd.append("item_name", document.getElementById("iname").value);
@@ -2480,7 +2595,7 @@ route(/^\/announcements$/, async () => {
 });
 
 route(/^\/notifications$/, async () => {
-  const d = await api.get("/notifications");
+  const d = await api.get(notifUrl());
   const list = d.items.map(n => {
     const inner = `
       <strong>${esc(n.title)}</strong>
@@ -2499,7 +2614,7 @@ route(/^\/notifications$/, async () => {
     api.post(`/notifications/${a.dataset.notif}/read`).then(refreshBadge).catch(() => {});
   }));
   const ra = document.getElementById("readAll");
-  if (ra) ra.onclick = async () => { await api.post("/notifications/read-all"); refreshBadge(); navigate(); };
+  if (ra) ra.onclick = async () => { await api.post(notifUrl("/notifications/read-all")); refreshBadge(); navigate(); };
   refreshBadge();
 });
 
@@ -2510,7 +2625,8 @@ route(/^\/notifications$/, async () => {
 // they're in themselves.
 route(/^\/app-admin$/, async () => {
   if (!ME.user.is_app_admin) return go("/");
-  const { clans, no_clan } = await api.get("/app-admin/clans");
+  const [{ clans, no_clan }, appSettings] = await Promise.all([
+    api.get("/app-admin/clans"), api.get("/app-admin/settings")]);
   const people = new Set([...clans.flatMap(c => c.members.map(m => m.user_id)), ...no_clan.map(p => p.user_id)]).size;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   // created_at is UTC from the server (no zone on it), shown in the viewer's time zone
@@ -2542,6 +2658,12 @@ route(/^\/app-admin$/, async () => {
     <section class="card form-card">
       <p style="margin:0">${plural(clans.length, "clan", "clans")}, ${plural(people, "person", "people")} in all.</p>
     </section>
+    <section class="card form-card">
+      <h2>Sign-in</h2>
+      <div class="check-row"><input type="checkbox" id="phoneLoginSwitch" ${appSettings.phone_login ? "checked" : ""}><label for="phoneLoginSwitch" style="margin:0">People can sign in with a texted code</label></div>
+      <p class="muted switch-hint">When this is off, everyone signs in with their username and password, in every clan. Each clan admin can also turn it off just for their clan.</p>
+      <div id="phoneLoginMsg"></div>
+    </section>
     ${clans.map(clanCard).join("")}
     ${no_clan.length ? `
     <section class="card form-card">
@@ -2558,6 +2680,14 @@ route(/^\/app-admin$/, async () => {
       <button class="btn btn-secondary" id="savePwBtn">Change Password</button>
     </section>`}
   `, { wide: true });
+  const phoneSwitch = document.getElementById("phoneLoginSwitch");
+  phoneSwitch.onchange = async () => {
+    const msg = document.getElementById("phoneLoginMsg");
+    try {
+      const r = await api.patch("/app-admin/settings", { phone_login: phoneSwitch.checked });
+      msg.innerHTML = alertBox(r.phone_login ? "People can sign in with a texted code." : "Texted sign-in codes are off for everyone.", true);
+    } catch (e) { phoneSwitch.checked = !phoneSwitch.checked; msg.innerHTML = alertBox(e.message); }
+  };
   $app.querySelectorAll("[data-open-clan]").forEach(b => b.onclick = () => switchClan(b.dataset.openClan));
   $app.querySelectorAll("[data-del-clan]").forEach(b => b.onclick = async () => {
     if (!confirm(`Delete the clan "${b.dataset.name}"? This permanently erases it and everything in it (events, name draws, wishlists, messages, dishes, announcements, households). The people's accounts stay. It can't be undone.`)) return;
@@ -2622,6 +2752,9 @@ const CLAN_SWITCHES = [
   { field: "show_past_events", label: "Members can see past events",
     off: "When this is off, events that are over are hidden from members. You still see them all.",
     onSaved: "Members can see past events.", offSaved: "Past events are now hidden from members." },
+  { field: "allow_phone_login", label: "Members can sign in with a texted code",
+    off: "When this is off, members sign in with their username and password only.",
+    onSaved: "Members can sign in with a texted code.", offSaved: "Members now sign in with a password only." },
 ];
 
 route(/^\/admin$/, async () => {
@@ -3067,6 +3200,8 @@ async function renderEventForm(ev) {
     <input id="elimit" type="number" min="1" max="20" value="${editing ? ev.wishlist_limit : 5}">
     <div class="check-row"><input type="checkbox" id="ecodes" ${editing && ev.use_codenames ? "checked" : ""}><label for="ecodes" style="margin:0">Use fun codenames instead of real names</label></div>
     <div class="check-row"><input type="checkbox" id="esame" ${editing && ev.allow_same_household ? "checked" : ""}><label for="esame" style="margin:0">Allow matches within the same household</label></div>
+    <div class="check-row"><input type="checkbox" id="elive" ${editing && ev.live_draw ? "checked" : ""}><label for="elive" style="margin:0">Draw names together, live</label></div>
+    <p class="muted switch-hint">For when everyone's in the same room: when you tap Draw Names, every phone counts down together and shows each person their giftee at the same moment.</p>
 
     <h2 style="margin-top:1.5rem">Who's joining?</h2>
     <p class="muted">Each event has its own wishlists and its own giftee/Secret Santa pairs, made only from the people checked here.</p>
@@ -3129,6 +3264,7 @@ async function renderEventForm(ev) {
       body.wishlist_limit = Number(val("elimit")) || 5;
       body.use_codenames = document.getElementById("ecodes").checked;
       body.allow_same_household = document.getElementById("esame").checked;
+      body.live_draw = document.getElementById("elive").checked;
     }
     const ids = boxes().filter(c => c.checked).map(c => Number(c.dataset.uid));
     try {

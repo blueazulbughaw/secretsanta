@@ -15,6 +15,10 @@ class Config:
         "DATABASE_URL", "sqlite:///giftcircle_dev.db"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # The live MySQL closes connections that sit idle, and the next request on one failed
+    # with "MySQL server has gone away" - the error people saw on a page's first load after
+    # a quiet spell. Check each pooled connection before use and replace old ones early.
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 280}
     # Whole-request cap: photos are limited to 8MB (photo_service), with room so a 9MB photo still gets that friendly message.
     MAX_CONTENT_LENGTH = 12 * 1024 * 1024
 

@@ -77,9 +77,16 @@ CREATE TABLE families (
   open_wishlists TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members see only their giftee's wishlist
   allow_gift_cards TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = gift cards refused on wishlists, admins told
   show_past_events TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members don't see events that are over
+  allow_phone_login TINYINT(1) NOT NULL DEFAULT 1, -- 0 = members sign in with a password only
   CONSTRAINT fk_families_creator FOREIGN KEY (created_by)
     REFERENCES users(id) ON DELETE RESTRICT,
   INDEX idx_families_join_code (join_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- App-wide switches the app admin sets on All Clans (e.g. phone_login = '1'/'0')
+CREATE TABLE app_settings (
+  `key`  VARCHAR(40)  NOT NULL PRIMARY KEY,
+  value  VARCHAR(255) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -152,6 +159,8 @@ CREATE TABLE events (
   wishlist_deadline  DATE NULL,  -- last day to add gifts; daily reminders until then
   use_codenames      TINYINT(1) NOT NULL DEFAULT 0,
   allow_same_household TINYINT(1) NOT NULL DEFAULT 0, -- admin can relax the rule
+  live_draw          TINYINT(1) NOT NULL DEFAULT 0, -- 1 = everyone's phone counts down together
+  reveal_at          DATETIME NULL,  -- live draw: when every phone shows its giftee
   status             ENUM('draft','open','matched','completed','cancelled')
                      NOT NULL DEFAULT 'draft',
   matched_at         DATETIME NULL,

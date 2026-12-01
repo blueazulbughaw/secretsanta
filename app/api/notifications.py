@@ -3,20 +3,29 @@ from flask import Blueprint, request, jsonify, g, current_app
 from ..extensions import db
 from ..models import Notification, PushSubscription
 from ..middleware.auth import require_auth
-from ..utils import json_body
+from ..utils import json_body, parse_id
 
 bp = Blueprint("notifications", __name__)
+
+
+def _mine():
+    """The signed-in person's notifications - with ?family_id=X just that clan's (plus any
+    that aren't about a clan), since the app shows one clan at a time."""
+    q = Notification.query.filter_by(user_id=g.user.id)
+    fid = parse_id(request.args.get("family_id"), "That clan")
+    if fid is not None:
+        q = q.filter(db.or_(Notification.family_id == fid, Notification.family_id.is_(None)))
+    return q
 
 
 @bp.get("/notifications")
 @require_auth
 def list_notifications():
-    ns = (Notification.query.filter_by(user_id=g.user.id)
-          .order_by(Notification.created_at.desc()).limit(50).all())
-    unread = Notification.query.filter_by(user_id=g.user.id, is_read=False).count()
+    ns = _mine().order_by(Notification.created_at.desc()).limit(50).all()
+    unread = _mine().filter_by(is_read=False).count()
     return jsonify({"unread": unread, "items": [{
         "id": n.id, "type": n.type, "title": n.title, "body": n.body,
-        "link_path": n.link_path, "is_read": n.is_read,
+        "link_path": n.link_path, "is_read": n.is_read, "family_id": n.family_id,
         "at": n.created_at.isoformat(),
     } for n in ns]})
 
@@ -33,7 +42,7 @@ def mark_read(notif_id):
 @bp.post("/notifications/read-all")
 @require_auth
 def read_all():
-    Notification.query.filter_by(user_id=g.user.id, is_read=False).update({"is_read": True})
+    _mine().filter_by(is_read=False).update({"is_read": True}, synchronize_session=False)
     db.session.commit()
     return jsonify({"ok": True})
 

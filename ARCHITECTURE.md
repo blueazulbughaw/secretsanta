@@ -222,7 +222,7 @@ Non-negotiable UX rules baked into every component:
 - WCAG AA contrast, focus outlines, `aria-live` for confirmations, works at 200% browser zoom.
 - Sign in with a username, then either a texted 6-digit code (if a phone is on file) or a password.
 
-Pages: Login (2 steps, centered like a normal sign-in screen) → persistent left sidebar nav + content pane. The sidebar stays mounted across every page — clicking a link swaps only the content pane, not the whole screen — and collapses behind a hamburger into a slide-out overlay drawer below ~780px width. Once signed in, the content pane fills the space beside the sidebar (not a narrow centered column); individual form controls/buttons are capped to a comfortable width instead. Top-level items: "My Dashboard" (the landing page right after login — a single page combining the My Giftee assignment/wishlist and Announcements, not a submenu), "My Wishlist", "My Clan" (every participating member's wishlist family-wide, with clan-wide purchase marking — see §5 Wishlists), "My Messages" (expandable submenu: Message to my Secret Santa, Message to my Giftee). Admins additionally get "Manage My Clan", the same expandable-submenu pattern (Members, Households, Events, Post Announcement) leading to the admin content: members, households, events, participants checklist, rules form, big "Draw Names" button, all-wishlists view, post-announcement form. "Profile & Security" and "Sign Out" sit at the top level below those two groups.
+Pages: Login (2 steps, centered like a normal sign-in screen) → persistent left sidebar nav + content pane. The sidebar stays mounted across every page — clicking a link swaps only the content pane, not the whole screen — and collapses behind a hamburger into a slide-out overlay drawer below ~780px width. Once signed in, the content pane fills the space beside the sidebar (not a narrow centered column); individual form controls/buttons are capped to a comfortable width instead. Top-level items: "My Dashboard" (the landing page right after login — a single page combining the My Giftee assignment/wishlist and Announcements, not a submenu), "My Wishlist", "My Clan" (every participating member's wishlist family-wide, with clan-wide purchase marking — see §5 Wishlists), "My Messages" (expandable submenu: Message to my Secret Santa, Message to my Giftee). Admins additionally get "Manage My Clan", the same expandable-submenu pattern (Members, Households, Events, Post Announcement) leading to the admin content: members, households, events, participants checklist, rules form, big "Draw Names" button, all-wishlists view, post-announcement form. "My Profile / Settings" and "Sign Out" sit at the top level below those two groups.
 
 ## 8. PWA
 
@@ -239,3 +239,15 @@ Pages: Login (2 steps, centered like a normal sign-in screen) → persistent lef
 - Authorization on every endpoint: verify the user belongs to the family that owns the resource (multi-tenant isolation) — this is the #1 bug class in family apps.
 - HTTPS enforced (free AutoSSL on Namecheap), HSTS header.
 - `.env` never committed; secrets set in cPanel's Python app environment variables.
+
+
+## Additions (2026-12-01)
+- Sidebar: My Profile first, then My Dashboard ... Settings last (text size, notifications,
+  password, join another clan).
+- Live draw: `events.live_draw`, `events.reveal_at`; GET /api/live-draw
+  (`{server_now, watching, draws:[{event_id, event_name, reveal_at}]}`, epoch ms). GET
+  /events/:id/assignments/mine returns `waiting: true` (no name) until reveal_at.
+- Phone sign-in switches: `app_settings` table (key/value; `phone_login`), GET/PATCH
+  /api/app-admin/settings (app admin only), GET /api/auth/options (public),
+  `families.allow_phone_login` (a Clan rules switch).
+- GET /api/notifications and POST /api/notifications/read-all take `?family_id=` (the active clan).

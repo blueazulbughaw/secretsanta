@@ -114,6 +114,16 @@ class Family(db.Model):
     allow_gift_cards = db.Column(db.Boolean, nullable=False, default=True)
     # False: members no longer see events that are over (clan admins still see them all).
     show_past_events = db.Column(db.Boolean, nullable=False, default=True)
+    # False: this clan's members can't sign in with a texted code (password only). The app
+    # admin's switch (AppSetting "phone_login") turns it off for everyone.
+    allow_phone_login = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class AppSetting(db.Model):
+    """App-wide switches the app admin sets on All Clans (key -> "1"/"0")."""
+    __tablename__ = "app_settings"
+    key = db.Column(db.String(40), primary_key=True)
+    value = db.Column(db.String(255), nullable=False)
 
 
 class Household(db.Model):
@@ -180,6 +190,10 @@ class Event(db.Model):
     wishlist_deadline = db.Column(db.Date)
     use_codenames = db.Column(db.Boolean, nullable=False, default=False)
     allow_same_household = db.Column(db.Boolean, nullable=False, default=False)
+    # Live draw: everyone's sitting together; when the clan admin draws names, every phone
+    # with the app open counts down together and shows each person's giftee at reveal_at.
+    live_draw = db.Column(db.Boolean, nullable=False, default=False)
+    reveal_at = db.Column(db.DateTime)
     status = db.Column(db.String(12), nullable=False, default="open")
     matched_at = db.Column(db.DateTime)
     created_by = db.Column(db.BigInteger, db.ForeignKey("users.id"), nullable=False)
@@ -202,6 +216,7 @@ class Event(db.Model):
             "wishlist_deadline": self.wishlist_deadline.isoformat() if self.wishlist_deadline else None,
             "use_codenames": self.use_codenames,
             "allow_same_household": self.allow_same_household,
+            "live_draw": self.live_draw,
             "status": self.status,
         }
 

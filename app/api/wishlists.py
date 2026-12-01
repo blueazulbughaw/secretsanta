@@ -21,16 +21,10 @@ def _form_or_json():
     return request.form if request.form else json_body()
 
 
-# A gift can be just a photo (snap it, done - no typing); it's listed under this name.
-PHOTO_ONLY_NAME = "Gift idea (see photo)"
-
-
-def _item_name(data, has_photo=False):
+def _item_name(data):
     name = clean_text(data.get("item_name"), ITEM_NAME_MAX, "The gift's name")
     if not name:
-        if has_photo:
-            return PHOTO_ONLY_NAME
-        raise InputError("Please type what the gift is, or add a photo of it.")
+        raise InputError("Please type what the gift is.")
     return name
 
 
@@ -129,7 +123,7 @@ def add_item(event_id):
                                  "Remove one to add another."}), 400
     data = _form_or_json()
     photo = _uploaded_photo()
-    name = _item_name(data, has_photo=photo is not None)
+    name = _item_name(data)
     description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description", multiline=True)
     link_url = normalize_link_url(data.get("link_url")) or None
     price = parse_amount(data.get("price_estimate"), "price")
@@ -211,8 +205,7 @@ def edit_item(item_id):
         return jsonify({"error": "This gift has already been claimed and can't be changed anymore."}), 403
     data = _form_or_json()
     photo = _uploaded_photo()
-    name = (_item_name(data, has_photo=photo is not None or bool(item.photo_path))
-            if "item_name" in data else item.item_name)
+    name = _item_name(data) if "item_name" in data else item.item_name
     description = item.description
     if "description" in data:
         description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description",

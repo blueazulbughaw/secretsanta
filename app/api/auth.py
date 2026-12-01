@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify, make_response, g
 from ..extensions import db
 from ..models import User, FamilyMember, Family, JoinRequest
 from ..services import otp_service, sms_service
+from ..services.settings_service import phone_login_on, phone_login_allowed
 from ..services.photo_service import save_photo, remove_photo
 from ..middleware.auth import (issue_token, set_auth_cookie, clear_auth_cookie,
                                require_auth, _current_user)
@@ -29,6 +30,10 @@ def login_start():
 
 
 NO_ACCOUNT_MESSAGE = "That phone number isn't on an account. Please contact your Clan Admin."
+PHONE_LOGIN_OFF_MESSAGE = ("Signing in with a texted code is turned off. Please use your username "
+                           "and password, or ask your Clan Admin to reset your password.")
+CLAN_PHONE_LOGIN_OFF_MESSAGE = ("Your clan signs in with a username and password. If you've "
+                                "forgotten your password, ask your Clan Admin to reset it.")
 CODE_SENT_MESSAGE = "We've texted a sign-in code to that number."
 # The IP-rate-limited branch below deliberately answers with this same message - see why
 # in the enforce_ip_rate_limit() docstring and the function comment above.
@@ -49,6 +54,8 @@ def send_code():
     of information than whose phone numbers are in the system."""
     data = json_body()
     # A bad format is about their input, not account existence.
+    if not phone_login_on():
+        return jsonify({"error": PHONE_LOGIN_OFF_MESSAGE}), 403
     phone = normalize_phone(data.get("phone"), data.get("phone_country", "US"))
     try:
         otp_service.enforce_ip_rate_limit(request.remote_addr or "unknown")
@@ -57,6 +64,8 @@ def send_code():
     user = User.query.filter_by(phone=phone).first()
     if not user:
         return jsonify({"error": NO_ACCOUNT_MESSAGE}), 404
+    if not phone_login_allowed(user):
+        return jsonify({"error": CLAN_PHONE_LOGIN_OFF_MESSAGE}), 403
     try:
         code = otp_service.request_code(phone)
         sms_service.send_otp_sms(phone, code)
@@ -123,9 +132,20 @@ def verify_otp():
     code = data.get("code") if isinstance(data.get("code"), str) else ""
     code = code.strip()
     user = User.query.filter_by(phone=phone).first()
+    if not phone_login_on():
+        return jsonify({"error": PHONE_LOGIN_OFF_MESSAGE}), 403
     if not user or user.is_app_admin or not otp_service.verify_code(phone, code):
         return jsonify({"error": "That code didn't work. Please check it and try again."}), 401
+    if not phone_login_allowed(user):
+        return jsonify({"error": CLAN_PHONE_LOGIN_OFF_MESSAGE}), 403
     return _finish_login(user)
+
+
+@bp.get("/auth/options")
+def sign_in_options():
+    """What the sign-in page offers: no "Use a Text Code Instead" when the app admin has
+    turned texted codes off."""
+    return jsonify({"phone_login": phone_login_on()})
 
 
 LOGIN_FAILURES_PER_WINDOW = 20  # wrong passwords per IP per 15 minutes
