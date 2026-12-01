@@ -54,7 +54,9 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.registration.showNotification(data.title || "Secret Santa", {
     body: data.body || "",
     icon: "/static/icon-192.png",
-    badge: "/static/icon-192.png",
+    // Android draws this small top-of-screen icon from its shape alone, so it is a white
+    // gift on a see-through background (a full-color square shows as a plain white square)
+    badge: "/static/badge-gift.png",
     tag: data.id ? `n${data.id}` : undefined,
     data: { link: data.link_path || "/", id: data.id || null, clan: data.family_id || null },
   }));
