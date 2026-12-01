@@ -103,6 +103,13 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   device, password + Sign Out Other Devices, join another clan). Both are built by
   `pageSecuritySetup(forced, which)`; a brand-new account that must set up gets both on one
   page. `/security` only redirects to `/settings` (old links).
+- Not in a clan yet (signed in, no clan, not the app admin): they still get the sidebar (My
+  Profile, My Dashboard, Events, My Wishlist, My Messages, Settings). My Dashboard is two steps
+  (`pageNoFamily`): "1. Set up your profile" then "2. Join your clan" - the clan code field
+  stays locked until the profile has something in it (`profileStarted`: photo, about me,
+  likes, colors or what not to give). Events/Wishlist/Messages show `pageNeedsClan`. While a
+  join request waits, My Dashboard is `pageWaitingForApproval` (plus the profile step if it's
+  still empty). There is no "start a clan" here - that's the /register link.
 - One clan at a time, everywhere: every page reads FAMILY (the active clan) and the bell is
   scoped to it too (GET /notifications?family_id=X: that clan's plus ones about no clan). A
   tapped phone notification opens `/?clan=ID#/...` (sw.js, family_id in the push payload) and

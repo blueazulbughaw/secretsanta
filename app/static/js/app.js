@@ -195,12 +195,13 @@ function navItemHtml(item, activePath) {
   return `<a href="#${href}" class="nav-link ${activePath === href ? "active" : ""}">${esc(item.label)}</a>`;
 }
 function renderSidebar(activePath) {
-  if (!FAMILY && !ME.user.is_app_admin) return;
+  const noClan = !FAMILY && !ME.user.is_app_admin;   // signed in, not in a clan yet
   const items = NAV.filter(i => FAMILY
       ? (!i.adminOnly || FAMILY.role === "admin") && (!i.appAdminOnly || ME.user.is_app_admin)
-      : i.appAdminOnly)
+      : noClan ? !i.adminOnly && !i.appAdminOnly : i.appAdminOnly)
     .map(i => navItemHtml(i, activePath)).join("");
-  const brand = !FAMILY ? `<div class="sidebar-brand">App Admin</div>`
+  const brand = noClan ? `<div class="sidebar-brand">Secret Santa</div>`
+    : !FAMILY ? `<div class="sidebar-brand">App Admin</div>`
     : ME.families.length > 1
     ? `<div class="sidebar-brand clan-switch">
          <label for="clanSwitch">Clan</label>
@@ -700,7 +701,18 @@ async function navigateOnce() {
   if (!ME || !ME.authenticated) { pageLogin(); return; }
   let path = location.hash.replace(/^#/, "") || "/";
   // An app admin who isn't in any clan only has All Clans (its password is changed there)
-  if (!FAMILY) path = "/app-admin";
+  if (!FAMILY && ME.user.is_app_admin) path = "/app-admin";
+  // Someone not in a clan yet: their profile and settings work as usual, the dashboard is
+  // the "set up your profile, then join your clan" steps, and clan pages say to join first.
+  if (!FAMILY && !ME.user.is_app_admin) {
+    renderSidebar(path.replace(/^\/(events|wishlist|messages).*$/, "/$1"));
+    closeSidebar();
+    if (path === "/profile") return pageSecuritySetup(false, "profile");
+    if (path === "/settings") return pageSecuritySetup(false, "settings");
+    if (/^\/(events|wishlist|messages)/.test(path)) return pageNeedsClan();
+    if (path !== "/") { history.replaceState(null, "", "#/"); }
+    return ME.pending_families.length ? pageWaitingForApproval() : pageNoFamily();
+  }
   renderSidebar(path.replace(/^\/events\/\d+\/wishlist(\/.*)?$/, "/wishlist")
     .replace(/^\/events\/\d+\/messages(\/.*)?$/, "/messages")
     .replace(/^\/events\/\d+(\/.*)?$/, "/events")
@@ -755,9 +767,6 @@ async function boot() {
   if (ME.must_change_password) return pageForcedPasswordChange();
   if (ME.needs_security_setup) return pageSecuritySetup(true);
   // The app admin account doesn't need a clan: it lands on All Clans instead
-  if (ME.families.length === 0 && !ME.user.is_app_admin) {
-    return ME.pending_families.length ? pageWaitingForApproval() : pageNoFamily();
-  }
   if (ME.families.length === 0 || IS_ADMIN_ENTRY) {
     IS_ADMIN_ENTRY = false;
     if (ME.user.is_app_admin) history.replaceState(null, "", "/#/app-admin");
@@ -1404,7 +1413,7 @@ async function pageSecuritySetup(forced, which = "profile") {
     </section>
   `;
   // Joining a second clan with its code; the sidebar then shows a clan switcher
-  const joinCard = forced ? "" : `
+  const joinCard = forced || !FAMILY ? "" : `
     <section class="card form-card">
       <h2>Join another clan</h2>
       <p class="muted">Got a code from another clan? You'll stay in ${esc(FAMILY?.name || "your clan")} too. Their clan admin lets you in, then you can switch between them in the menu.</p>
@@ -1589,7 +1598,8 @@ async function pageSecuritySetup(forced, which = "profile") {
         }
       }
 
-      document.getElementById("nameMsg").innerHTML = alertBox("Profile saved!", true);
+      document.getElementById("nameMsg").innerHTML = FAMILY ? alertBox("Profile saved!", true)
+        : alertBox("Profile saved!", true) + `<button class="btn btn-primary" onclick="go('/')">Next: Join Your Clan</button>`;
     } catch (e) {
       document.getElementById("nameMsg").innerHTML = alertBox(e.message);
     }
@@ -1621,42 +1631,45 @@ route(/^\/settings$/, () => pageSecuritySetup(false, "settings"));
 route(/^\/security$/, () => { location.replace("#/settings"); });
 
 // Asked to join a clan with its code, and a clan admin hasn't let them in yet
-function pageWaitingForApproval() {
-  const names = ME.pending_families.map(f => f.name);
-  render("Secret Santa", `
-    <div class="center" style="margin-top:1rem">
-      <div style="font-size:3rem" aria-hidden="true">⏳</div>
-      <h2>Waiting for your clan admin</h2>
-      <p>You've asked to join <strong>${esc(names.join(", "))}</strong>.</p>
-      <p class="muted">Once your clan admin lets you in, you'll see everything here. Check back soon.</p>
-    </div>
-    <button class="btn btn-primary" id="checkAgainBtn">Check Again</button>
-    <button class="btn btn-quiet" id="otherCodeBtn">Use a Different Clan Code</button>
-    <button class="btn btn-quiet" id="waitSignOutBtn">Sign Out</button>
-  `);
-  document.getElementById("checkAgainBtn").onclick = () => boot();
-  document.getElementById("otherCodeBtn").onclick = () => pageNoFamily();
-  document.getElementById("waitSignOutBtn").onclick = () => signOut();
+// Signed in but not in a clan yet: set up your profile first, then join your clan
+// (locked until the profile has something in it). Its own menu: My Profile, My Dashboard
+// (this page), Events / My Wishlist / My Messages (pageNeedsClan) and Settings.
+function profileStarted() {
+  const u = ME.user;
+  return !!(u.photo_url || u.about_me || u.likes || u.avoid_gifts || (u.favorite_colors || []).length);
 }
-
+function profileStepCard() {
+  const done = profileStarted();
+  return `
+    <section class="card form-card${done ? "" : " next-step"}">
+      <h2>1. Set up your profile ${done ? "✓" : ""}</h2>
+      <p class="muted" style="margin-top:0">${done
+        ? "Thanks! Your clan will see this once you're in. You can change it any time."
+        : "Add a photo and a few things you like, so your Secret Santa knows what to get you."}</p>
+      <button class="btn ${done ? "btn-quiet" : "btn-primary"}" onclick="go('/profile')">${done ? "Edit My Profile" : "Set Up My Profile"}</button>
+    </section>`;
+}
 function pageNoFamily() {
   const hasPending = !!PENDING_JOIN_CODE;
-  render("Secret Santa", `
-    <h2>Join your family</h2>
-    <p class="muted">${hasPending ? "Confirm below to join." : "Have a family code? Enter it below."}</p>
-    <label for="jcode">Family code</label>
-    <input id="jcode" class="code-input" maxlength="8" style="text-transform:uppercase"
-      value="${esc(PENDING_JOIN_CODE || "")}" ${hasPending ? "readonly" : ""}>
-    <div id="msg"></div>
-    <button class="btn btn-primary" id="joinBtn">Join Family</button>
-    ${!hasPending ? `
-    <hr style="margin:2rem 0">
-    <p class="muted center">Or start your own clan:</p>
-    <label for="fname">Clan name</label>
-    <input id="fname" maxlength="120">
-    <button class="btn btn-secondary" id="createBtn">Start My Clan</button>` : ""}
+  const ready = profileStarted();
+  render("My Dashboard", `
+    <h2 class="greeting">You're signed in! 🎉</h2>
+    <p class="muted">You're not in a clan yet. Two quick steps:</p>
+    ${profileStepCard()}
+    <section class="card form-card${ready ? " next-step" : ""}">
+      <h2>2. Join your clan</h2>
+      ${ready ? `
+      <p class="muted" style="margin-top:0">Type the clan code your clan admin gave you. Or ask them to add you.</p>
+      <label for="jcode">Clan code</label>
+      <input id="jcode" class="code-input" maxlength="8" style="text-transform:uppercase" autocomplete="off"
+        value="${esc(PENDING_JOIN_CODE || "")}" ${hasPending ? "readonly" : ""}>
+      <div id="msg"></div>
+      <button class="btn btn-primary" id="joinBtn">Ask to Join</button>` : `
+      <p class="muted" style="margin:0">Set up your profile first, then you can join your clan here.</p>`}
+    </section>
   `);
-  document.getElementById("joinBtn").onclick = async () => {
+  const joinBtn = document.getElementById("joinBtn");
+  if (joinBtn) joinBtn.onclick = async () => {
     try {
       await api.post("/families/join", { join_code: document.getElementById("jcode").value });
       PENDING_JOIN_CODE = null;
@@ -1664,11 +1677,33 @@ function pageNoFamily() {
       boot();
     } catch (e) { showError(e); }
   };
-  const createBtn = document.getElementById("createBtn");
-  if (createBtn) createBtn.onclick = async () => {
-    try { await api.post("/families", { name: document.getElementById("fname").value }); boot(); }
-    catch (e) { showError(e); }
-  };
+}
+
+// Asked to join a clan with its code, and a clan admin hasn't let them in yet
+function pageWaitingForApproval() {
+  const names = ME.pending_families.map(f => f.name);
+  render("My Dashboard", `
+    <section class="card form-card center">
+      <div style="font-size:3rem" aria-hidden="true">⏳</div>
+      <h2>Waiting for your clan admin</h2>
+      <p>You've asked to join <strong>${esc(names.join(", "))}</strong>.</p>
+      <p class="muted">Once your clan admin lets you in, you'll see everything here. Check back soon.</p>
+      <button class="btn btn-primary" id="checkAgainBtn">Check Again</button>
+      <p class="login-link"><a href="#" id="otherCodeLink">Use a different clan code</a></p>
+    </section>
+    ${profileStarted() ? "" : profileStepCard().replace("1. Set up your profile", "While you wait: set up your profile")}
+  `);
+  document.getElementById("checkAgainBtn").onclick = () => boot();
+  document.getElementById("otherCodeLink").onclick = (e) => { e.preventDefault(); pageNoFamily(); };
+}
+
+// Events / My Wishlist / My Messages before someone is in a clan
+function pageNeedsClan() {
+  render("Secret Santa", `
+    <section class="card form-card center">
+      <p>Once you're in a clan, your events, wishlist and messages show up here.</p>
+      <button class="btn btn-primary" onclick="go('/')">Go to My Dashboard</button>
+    </section>`);
 }
 
 // ---------- main pages ----------
