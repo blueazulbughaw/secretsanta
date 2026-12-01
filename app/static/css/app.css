@@ -756,3 +756,8 @@ html.large-text { font-size: 21px; }
 @media (max-width: 780px) {
   html.large-text input, html.large-text textarea, html.large-text select { font-size: 1rem; }
 }
+
+/* Sign-in page: one button, then plain links for the rarer paths (pageLogin in app.js) */
+.login-link { text-align: center; margin: 1rem 0 0; font-size: 1rem; color: var(--muted); }
+.login-link a { color: var(--red); font-weight: 600; text-decoration: underline;
+  text-underline-offset: 3px; display: inline-block; padding: .35rem .2rem; }

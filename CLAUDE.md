@@ -2,8 +2,11 @@
 Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS PWA.
 - Follow ARCHITECTURE.md exactly (structure, endpoints, roles).
 - Schema of record is schema.sql; models live in app/models.py. Use Flask-Migrate for changes.
-- Auth: username/password is the primary sign-in (POST /auth/login-password). "Use a Text
-  Code Instead" is phone-first and needs no username - a family member who's forgotten their
+- Sign-in page = ONE button (Sign In) and two plain links: "Forgot your password? Get a text
+  code" and "New here? Join with a clan code". Starting a new clan is NOT on it (removed at the
+  user's request) - send that person the /register link.
+- Auth: username/password is the primary sign-in (POST /auth/login-password). "Forgot your
+  password? Get a text code" is phone-first and needs no username - a family member who's forgotten their
   password (the actual problem this solves) still remembers their own phone number: enter it
   + an unchecked SMS-consent checkbox, POST /auth/send-code, then /auth/verify-otp. A code is
   only ever sent when asked for. /auth/send-code deliberately DOES say whether a number is on
@@ -116,7 +119,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   drawn now!" for these.
 - Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
   Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
-  off for everyone and hides "Use a Text Code Instead" on the SPA sign-in (GET
+  off for everyone and hides the "Forgot your password? Get a text code" link on the SPA sign-in (GET
   /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
   `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use
   a code if any of their clans allows it. send-code AND verify-otp both enforce this. The

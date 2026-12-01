@@ -849,14 +849,8 @@ function pageLogin() {
     ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
     <div id="msg"></div>
     <button class="btn btn-primary" id="loginBtn">Sign In</button>
-    <button class="btn btn-quiet" id="useCodeBtn">Use a Text Code Instead</button>
-
-    <p class="muted center" style="margin:1.5rem 0 0">— or —</p>
-    <p class="muted center" style="font-size:.85rem;margin:.3rem 0 .8rem">Ask your clan admin for your clan code.</p>
-    <button class="btn btn-quiet" id="joinClanBtn">Join a Clan</button>
-
-    <p class="muted center" style="margin:1.5rem 0 .8rem">— or —</p>
-    <button class="btn btn-quiet" id="createClanBtn">Create a New Clan</button>
+    <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your password? Get a text code</a></p>
+    <p class="login-link">New here? <a href="#" id="joinClanBtn">Join with a clan code</a></p>
 
     <p class="muted center" style="font-size:.78rem;margin-top:1.5rem">
       By continuing you agree to our
@@ -873,21 +867,15 @@ function pageLogin() {
       goToDashboardAfterSignIn();
     } catch (e) { showError(e); }
   };
-  document.getElementById("useCodeBtn").onclick = () => pagePhoneEntry();
+  document.getElementById("useCodeBtn").onclick = (e) => { e.preventDefault(); pagePhoneEntry(); };
   // The app admin can turn texted codes off for everyone (All Clans > Sign-in)
   api.get("/auth/options").then(o => {
-    const b = document.getElementById("useCodeBtn");
-    if (b && !o.phone_login) b.hidden = true;
+    const row = document.getElementById("useCodeRow");
+    if (row && !o.phone_login) row.hidden = true;
   }).catch(() => {});
-  document.getElementById("joinClanBtn").onclick = () => pageJoinClan();
-  document.getElementById("createClanBtn").onclick = () => {
-    // Starting a brand-new clan, not joining one - clear any code left over from a
-    // previous "Join a Clan" attempt in this same tab so it can't bleed in here.
-    PENDING_JOIN_CODE = null;
-    PENDING_JOIN_CLAN_NAME = null;
-    history.replaceState(null, "", location.pathname + location.search);
-    pageRegisterStart();
-  };
+  document.getElementById("joinClanBtn").onclick = (e) => { e.preventDefault(); pageJoinClan(); };
+  // Starting a brand-new clan isn't on this page (one button, two links - senior-friendly);
+  // whoever starts one is sent the /register link, which opens pageRegisterStart().
 }
 
 // Entering a clan code before creating an account - the admin shares this code the same

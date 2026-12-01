@@ -143,7 +143,7 @@ def verify_otp():
 
 @bp.get("/auth/options")
 def sign_in_options():
-    """What the sign-in page offers: no "Use a Text Code Instead" when the app admin has
+    """What the sign-in page offers: no "Forgot your password? Get a text code" when the app admin has
     turned texted codes off."""
     return jsonify({"phone_login": phone_login_on()})
 
