@@ -4,7 +4,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Schema of record is schema.sql; models live in app/models.py. Use Flask-Migrate for changes.
 - Sign-in page = ONE button (Sign In) and two plain links: "Forgot your password? Get a text
   code" and "New here? Join with a clan code". Starting a new clan is NOT on it (removed at the
-  user's request) - send that person the /register link.
+  user's request) - send that person the /register link, which asks for a Clan Name (required)
+  and makes them its clan admin; registering through a join link/code asks no clan name.
 - Auth: username/password is the primary sign-in (POST /auth/login-password). "Forgot your
   password? Get a text code" is phone-first and needs no username - a family member who's forgotten their
   password (the actual problem this solves) still remembers their own phone number: enter it

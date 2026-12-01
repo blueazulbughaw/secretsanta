@@ -1189,19 +1189,25 @@ function pageRegister(username) {
     <input id="regName" maxlength="120" autocomplete="name">
     <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username, and only your clan admin can change it later.</p>
     ${passwordFieldHTML("regPassword", "Create Password", { confirm: true })}
+    ${joining ? "" : `
+    <label for="regClan">Clan Name</label>
+    <input id="regClan" maxlength="120" placeholder="e.g. The Cedeno Family">
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">You're starting a new clan and will be its clan admin. Everyone you invite will see this name.</p>`}
     <div id="msg"></div>
-    <button class="btn btn-primary" id="createBtn">Create Account</button>
+    <button class="btn btn-primary" id="createBtn">${joining ? "Create Account" : "Create Account and Clan"}</button>
   `);
   wirePasswordToggles();
   document.getElementById("createBtn").onclick = async () => {
     const mismatch = passwordMismatchError("regPassword");
     if (mismatch) return showError(mismatch);
+    const clanName = joining ? "" : document.getElementById("regClan").value.trim();
+    if (!joining && !clanName) return showError({ message: "Please give your clan a name." });
     try {
       const r = await api.post("/auth/register", {
         username,
         full_name: document.getElementById("regName").value,
         password: document.getElementById("regPassword").value,
-        clan_name: joining ? "" : `${username}'s Clan`,
+        clan_name: clanName,
       });
       if (joining) {
         // Already confirmed which clan on the previous screen (pageConfirmJoinClan) -
