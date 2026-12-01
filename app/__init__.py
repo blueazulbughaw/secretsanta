@@ -29,6 +29,13 @@ def create_app(config_object=None):
                app_admin_bp):
         app.register_blueprint(bp, url_prefix="/api")
 
+    @app.cli.command("send-reminders")
+    def send_reminders_command():
+        """Daily wishlist-deadline nudges; cron runs this once a morning on the live server."""
+        from .services.reminder_service import send_daily_reminders
+        reminded, reports = send_daily_reminders()
+        print(f"Reminded {reminded} people; sent {reports} clan admin lists.")
+
     # Real pages (not the JS app shell) so anyone - including a texting-provider reviewer -
     # can open them without signing in or running JavaScript.
     @app.route("/privacy")

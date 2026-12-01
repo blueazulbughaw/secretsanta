@@ -1755,6 +1755,8 @@ def test_every_write_endpoint_rejects_bad_input_cleanly(app, users):
         (admin, "patch", f"/api/announcements/{ann['id']}", {"title": "T", "body": "B", "is_published": True}),
         (bob, "post", "/api/push/subscribe", {"endpoint": "https://push.example.com/x",
                                               "keys": {"p256dh": "k", "auth": "a"}}),
+        (admin, "patch", f"/api/families/{fid}", {"allow_gift_cards": False, "show_past_events": True}),
+        (admin, "patch", f"/api/events/{open_ev['id']}", {"wishlist_deadline": future_date(10)}),
     ]
     for client, method, path, good in cases:
         _never_crashes(client, method, path, good)
@@ -2131,7 +2133,8 @@ def test_clan_admin_can_limit_members_to_their_giftees_wishlist(users):
     assert bob.patch(f"/api/families/{fid}", json={"open_wishlists": False}).status_code == 403
     assert admin.patch(f"/api/families/{fid}", json={"open_wishlists": "maybe"}).status_code == 400
     r = admin.patch(f"/api/families/{fid}", json={"open_wishlists": False})
-    assert r.status_code == 200 and r.get_json()["family"] == {"id": fid, "name": "Test Fam", "open_wishlists": False}
+    assert r.status_code == 200 and r.get_json()["family"] == {"id": fid, "name": "Test Fam", "open_wishlists": False,
+                                                                 "allow_gift_cards": True, "show_past_events": True}
     assert bob.get(f"/api/families/{fid}").get_json()["open_wishlists"] is False
 
     giftee = bob.get(f"/api/events/{eid}/assignments/mine").get_json()["giftee_user_id"]
@@ -2154,3 +2157,127 @@ def test_clan_admin_can_limit_members_to_their_giftees_wishlist(users):
     admin.patch(f"/api/families/{fid}", json={"open_wishlists": True})
     assert all(e["items"] for e in bob.get(f"/api/events/{eid}/wishlists/clan").get_json())
     assert bob.post(f"/api/wishlists/{ids[other]}/purchase", json={"purchased": True}).status_code == 200
+
+
+def test_gift_cards_can_be_turned_off_and_the_clan_admin_hears_who_tried(users):
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    fid = fam["id"]
+    eid = _drawn_event(users)["id"]
+    url = f"/api/events/{eid}/wishlists"
+    assert bob.get(f"{url}/mine").get_json()["gift_cards_allowed"] is True
+    assert bob.post(url, json={"item_name": "Target gift card"}).status_code == 201   # allowed by default
+
+    assert bob.patch(f"/api/families/{fid}", json={"allow_gift_cards": False}).status_code == 403
+    assert admin.patch(f"/api/families/{fid}", json={"allow_gift_cards": False}).status_code == 200
+    assert bob.get(f"{url}/mine").get_json()["gift_cards_allowed"] is False
+    for item in ({"item_name": "A GiftCard please"}, {"item_name": "Something nice", "description": "or a gift-card"},
+                 {"item_name": "Coffee", "link_url": "https://www.amazon.com/gift-cards/b"},
+                 {"item_name": "Spa gift certificate"}):
+        r = bob.post(url, json=item)
+        assert r.status_code == 400 and r.get_json()["gift_card"] is True, item
+        assert "no gift cards" in r.get_json()["error"]
+    assert len(bob.get(f"{url}/mine").get_json()["items"]) == 1   # nothing more got in
+
+    # editing a gift into a gift card is refused too
+    mug = bob.post(url, json={"item_name": "Mug"}).get_json()["item"]
+    assert bob.patch(f"/api/wishlists/{mug['id']}", json={"item_name": "Starbucks gift card"}).status_code == 400
+
+    # the clan admin is told who tried and exactly what they typed; bob isn't notified about himself
+    notes = [n for n in admin.get("/api/notifications").get_json()["items"] if n["type"] == "gift_card"]
+    assert len(notes) == 5 and notes[0]["title"] == "Bob tried to add a gift card"
+    assert any('"A GiftCard please"' in n["body"] for n in notes)
+    assert any('"Something nice" / "or a gift-card"' in n["body"] for n in notes)
+    assert not [n for n in bob.get("/api/notifications").get_json()["items"] if n["type"] == "gift_card"]
+
+    assert bob.post(url, json={"item_name": "Cardigan"}).status_code == 201   # "card" alone is fine
+    admin.patch(f"/api/families/{fid}", json={"allow_gift_cards": True})
+    assert bob.post(url, json={"item_name": "Gift card"}).status_code == 201
+
+
+def test_wishlist_deadline_closes_adding_and_drives_daily_reminders(app, users):
+    from datetime import date, timedelta
+    from app.services.reminder_service import send_daily_reminders
+    admin, bob, cara = users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
+    eid = _drawn_event(users)["id"]
+    assert admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": "not a date"}).status_code == 400
+    assert bob.patch(f"/api/events/{eid}", json={"wishlist_deadline": future_date(3)}).status_code == 403
+    assert admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": future_date(3)}).status_code == 200
+    assert bob.get(f"/api/events/{eid}").get_json()["wishlist_deadline"] == future_date(3)
+    bob.post(f"/api/events/{eid}/wishlists", json={"item_name": "Socks"})
+
+    def mine(client, type_):
+        return [n for n in client.get("/api/notifications").get_json()["items"] if n["type"] == type_]
+
+    # day one: the two with empty lists are reminded, the clan admin gets the list of them
+    assert send_daily_reminders() == (2, 1)
+    assert not mine(bob, "wishlist_reminder")
+    [r] = mine(cara, "wishlist_reminder")
+    assert r["link_path"] == f"/events/{eid}/wishlist" and "still empty" in r["body"]
+    [report] = mine(admin, "wishlist_report")
+    assert report["title"].startswith("2 people have no wishlist yet") and "Ana, Cara" in report["body"]
+
+    # day two: still one reminder each in the bell, not a pile
+    cara.post(f"/api/events/{eid}/wishlists", json={"item_name": "Book"})
+    assert send_daily_reminders() == (1, 1)
+    assert not mine(cara, "wishlist_reminder")
+    [report] = mine(admin, "wishlist_report")
+    assert report["title"].startswith("1 person has") and report["body"].endswith("Ana")
+
+    # past the deadline: no reminders, and no new gifts (editing what's there still works)
+    later = date.today() + timedelta(days=4)
+    assert send_daily_reminders(today=later) == (0, 0)
+    admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": (date.today() - timedelta(days=1)).isoformat()})
+    r = cara.post(f"/api/events/{eid}/wishlists", json={"item_name": "Pen"})
+    assert r.status_code == 400 and "last day to add gifts" in r.get_json()["error"]
+    assert cara.get(f"/api/events/{eid}/wishlists/mine").get_json()["deadline_passed"] is True
+    book = cara.get(f"/api/events/{eid}/wishlists/mine").get_json()["items"][0]
+    assert cara.patch(f"/api/wishlists/{book['id']}", json={"item_name": "Big Book"}).status_code == 200
+    # cleared, there's no deadline at all
+    admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": ""})
+    assert cara.post(f"/api/events/{eid}/wishlists", json={"item_name": "Pen"}).status_code == 201
+
+
+def test_clan_admin_can_put_past_events_away(app, users):
+    from datetime import date, timedelta
+    from app.models import Event
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    fid = fam["id"]
+    old = admin.post(f"/api/families/{fid}/events", json={"name": "Last Year", "event_date": future_date(5)}).get_json()["event"]
+    new = admin.post(f"/api/families/{fid}/events", json={"name": "This Year", "event_date": future_date(5)}).get_json()["event"]
+    join_everyone(users, old)
+    join_everyone(users, new)
+    db.session.get(Event, old["id"]).event_date = date.today() - timedelta(days=300)
+    db.session.commit()
+
+    def names(c):
+        return {e["name"] for e in c.get(f"/api/families/{fid}/events").get_json()}
+    assert names(bob) == {"Last Year", "This Year"}            # shown by default
+    assert admin.patch(f"/api/families/{fid}", json={"show_past_events": False}).status_code == 200
+    assert names(bob) == {"This Year"}
+    assert bob.get(f"/api/events/{old['id']}").status_code == 403
+    assert bob.get(f"/api/events/{old['id']}/wishlists/clan").status_code == 403
+    assert bob.get(f"/api/events/{new['id']}").status_code == 200
+    assert names(admin) == {"Last Year", "This Year"}          # the clan admin still sees them all
+    assert admin.get(f"/api/events/{old['id']}").status_code == 200
+    # an archived event counts as over even before its date
+    admin.post(f"/api/events/{new['id']}/complete")
+    assert names(bob) == set()
+    admin.patch(f"/api/families/{fid}", json={"show_past_events": True})
+    assert names(bob) == {"Last Year", "This Year"}
+
+
+def test_giftee_stays_a_surprise_until_the_reveal_has_played(users):
+    admin, bob = users[ADMIN_USER], users[BOB_USER]
+    eid = _drawn_event(users)["id"]
+
+    def peeked():
+        return admin.get(f"/api/events/{eid}/assignments/status").get_json()["revealed"]
+    mine = bob.get(f"/api/events/{eid}/assignments/mine").get_json()
+    assert mine["assigned"] is True and mine["revealed"] is False
+    assert peeked() == 0                                    # looking it up isn't peeking
+    assert bob.post(f"/api/events/{eid}/assignments/mine/reveal").status_code == 200
+    assert bob.post(f"/api/events/{eid}/assignments/mine/reveal").status_code == 200   # a repeat is fine
+    assert bob.get(f"/api/events/{eid}/assignments/mine").get_json()["revealed"] is True
+    assert peeked() == 1
+    admin.post(f"/api/events/{eid}/complete")
+    assert admin.post(f"/api/events/{eid}/assignments/mine/reveal").status_code == 400   # archived

@@ -197,6 +197,19 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   (and any past) events on the sidebar's "Events" page (`/events`: upcoming on top, past below, one card
   per event laid out like the dashboard; `/past` redirects there). The admin's full list is
   Manage My Clan > Manage Events.
+- Clan rules card on Manage My Clan: three switches, each saving on tick - "Everyone can see and buy
+  from every wishlist" (`open_wishlists`), "Gift cards are allowed on wishlists"
+  (`allow_gift_cards`: off = a gift mentioning a gift card is refused and the other clan admins
+  are notified with the exact words typed) and "Members can see past events"
+  (`show_past_events`: off = members don't see events that are over, enforced in
+  `require_event_access`; admins see all).
+- Wishlist deadline (`events.wishlist_deadline`, optional): no new gifts after it; until then cron runs
+  `flask send-reminders` each morning - a reminder to everyone with an empty wishlist, a list of
+  them to the clan admins (services/reminder_service.py).
+- Giftee reveal: nobody sees their giftee's name until they've watched the 15-second countdown on
+  `/events/:id/my-person` (`playGifteeReveal`); until then every place that shows the giftee
+  shows "Reveal My Giftee" instead (`gifteeLink`). Playing it calls
+  POST /events/:id/assignments/mine/reveal; GET .../mine never counts as peeking.
 - Wishlist priority is the order of the cards: no priority field anywhere; the owner
   long-presses a card on My Wishlist and drags it (`enableLongPressReorder`, saved with
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...

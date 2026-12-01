@@ -109,6 +109,11 @@ class Family(db.Model):
     # True: everyone in an event sees and can buy from every wishlist in it. False: a
     # member sees only their giftee's (clan admins still see all). Set on Manage My Clan.
     open_wishlists = db.Column(db.Boolean, nullable=False, default=True)
+    # False: a wishlist gift that mentions a gift card is refused, and the clan admins are
+    # told who tried and what they typed (api/wishlists.py _refuse_gift_card).
+    allow_gift_cards = db.Column(db.Boolean, nullable=False, default=True)
+    # False: members no longer see events that are over (clan admins still see them all).
+    show_past_events = db.Column(db.Boolean, nullable=False, default=True)
 
 
 class Household(db.Model):
@@ -170,6 +175,9 @@ class Event(db.Model):
     budget_amount = db.Column(db.Numeric(10, 2))
     budget_currency = db.Column(db.String(3), nullable=False, default="USD")
     wishlist_limit = db.Column(db.SmallInteger, nullable=False, default=5)
+    # Last day to add gifts. Until then, anyone with an empty wishlist gets a daily reminder
+    # and the clan admins a daily list of who that is (services/reminder_service.py).
+    wishlist_deadline = db.Column(db.Date)
     use_codenames = db.Column(db.Boolean, nullable=False, default=False)
     allow_same_household = db.Column(db.Boolean, nullable=False, default=False)
     status = db.Column(db.String(12), nullable=False, default="open")
@@ -191,6 +199,7 @@ class Event(db.Model):
             "budget_amount": float(self.budget_amount) if self.budget_amount else None,
             "budget_currency": self.budget_currency,
             "wishlist_limit": self.wishlist_limit,
+            "wishlist_deadline": self.wishlist_deadline.isoformat() if self.wishlist_deadline else None,
             "use_codenames": self.use_codenames,
             "allow_same_household": self.allow_same_household,
             "status": self.status,

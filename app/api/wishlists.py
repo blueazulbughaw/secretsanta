@@ -1,11 +1,12 @@
-from datetime import datetime
+import re
+from datetime import date, datetime
 
 from flask import Blueprint, request, jsonify, g
 
 from ..extensions import db
 from ..models import Event, WishlistItem, Assignment, User, EventParticipant, FamilyMember, Family
 from ..middleware.auth import require_auth, require_family_member, require_family_admin, archived_error, require_event_access
-from ..services.notification_service import notify
+from ..services.notification_service import notify, notify_many
 from ..services.photo_service import save_photo, remove_photo
 from ..utils import normalize_link_url, parse_amount, clean_text, json_body, parse_bool, InputError
 
@@ -25,6 +26,37 @@ def _item_name(data):
     if not name:
         raise InputError("Please tell us what the gift is.")
     return name
+
+
+# "gift card", "giftcard", "Gift-Cards", "gift certificate", "e-gift voucher", a link to
+# amazon.com/gift-cards/... - anything that reads as a gift card.
+GIFT_CARD_RE = re.compile(r"gift[\s_-]*(?:cards?|certificates?|vouchers?)", re.I)
+NO_GIFT_CARDS = ("Your clan admin has asked for no gift cards, so this one can't go on your list. "
+                 "Please pick a different gift.")
+
+
+def _refuse_gift_card(ev, fields):
+    """With the clan's gift-card switch off, refuses a gift whose name, notes or link
+    mention a gift card, and tells the clan admins who tried and exactly what they typed.
+    Returns the response to send, or None."""
+    if Family.query.get(ev.family_id).allow_gift_cards:
+        return None
+    if not any(GIFT_CARD_RE.search(f or "") for f in fields):
+        return None
+    who = g.user.display_name or g.user.full_name or g.user.username
+    typed = " / ".join(f'"{f}"' for f in fields if f)
+    body = f"For {ev.name}, they typed: {typed}"
+    if len(body) > 500:
+        body = body[:497] + "..."
+    admins = [m.user_id for m in FamilyMember.query.filter_by(family_id=ev.family_id, role="admin").all()
+              if m.user_id != g.user.id]
+    notify_many(admins, "gift_card", f"{who} tried to add a gift card", body,
+                link_path=f"/events/{ev.id}", family_id=ev.family_id, event_id=ev.id)
+    return jsonify({"error": NO_GIFT_CARDS, "gift_card": True}), 400
+
+
+def _deadline_passed(ev):
+    return ev.wishlist_deadline is not None and date.today() > ev.wishlist_deadline
 
 
 def _item_dict(item, include_purchase):
@@ -60,7 +92,10 @@ def my_wishlist(event_id):
              .order_by(WishlistItem.priority, WishlistItem.id).all())
     # Owner NEVER sees purchase status.
     return jsonify({"items": [i.to_dict(include_purchase=False) for i in items],
-                    "limit": ev.wishlist_limit, "archived": ev.status == "completed"})
+                    "limit": ev.wishlist_limit, "archived": ev.status == "completed",
+                    "deadline": ev.wishlist_deadline.isoformat() if ev.wishlist_deadline else None,
+                    "deadline_passed": _deadline_passed(ev),
+                    "gift_cards_allowed": Family.query.get(ev.family_id).allow_gift_cards})
 
 
 @bp.post("/events/<int:event_id>/wishlists")
@@ -73,6 +108,10 @@ def add_item(event_id):
     err = archived_error(ev)
     if err:
         return err
+    if _deadline_passed(ev):
+        return jsonify({"error": f"The last day to add gifts was {ev.wishlist_deadline:%B} "
+                                 f"{ev.wishlist_deadline.day}. Please ask your clan admin "
+                                 "if you still need to add something."}), 400
     count = WishlistItem.query.filter_by(event_id=ev.id, user_id=g.user.id).count()
     if count >= ev.wishlist_limit:
         return jsonify({"error": f"Your list is full ({ev.wishlist_limit} gifts). "
@@ -82,6 +121,9 @@ def add_item(event_id):
     description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description", multiline=True)
     link_url = normalize_link_url(data.get("link_url")) or None
     price = parse_amount(data.get("price_estimate"), "price")
+    refused = _refuse_gift_card(ev, [name, description, link_url])
+    if refused:
+        return refused
 
     photo_path = None
     photo = request.files.get("photo")
@@ -150,7 +192,8 @@ def edit_item(item_id):
     item = WishlistItem.query.get_or_404(item_id)
     if item.user_id != g.user.id:
         return jsonify({"error": "You can only edit your own list."}), 403
-    err = archived_error(Event.query.get(item.event_id))
+    ev = Event.query.get(item.event_id)
+    err = archived_error(ev)
     if err:
         return err
     if item.is_purchased:
@@ -163,6 +206,9 @@ def edit_item(item_id):
                                  multiline=True) or None
     link_url = normalize_link_url(data.get("link_url")) or None if "link_url" in data else item.link_url
     price = parse_amount(data.get("price_estimate"), "price") if "price_estimate" in data else item.price_estimate
+    refused = _refuse_gift_card(ev, [name, description, link_url])
+    if refused:
+        return refused
     old_photo = None
     photo = request.files.get("photo")
     if photo and photo.filename:

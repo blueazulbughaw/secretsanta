@@ -192,6 +192,16 @@ def new_join_code(family_id):
     return jsonify({"ok": True, "join_code": fam.join_code})
 
 
+# The on/off clan settings on Manage My Clan: field -> label for a bad-value error.
+CLAN_SWITCHES = {"open_wishlists": "Everyone sees every wishlist",
+                 "allow_gift_cards": "Gift cards allowed",
+                 "show_past_events": "Members see past events"}
+
+
+def _settings(fam):
+    return {f: getattr(fam, f) for f in CLAN_SWITCHES}
+
+
 @bp.get("/families/<int:family_id>")
 @require_auth
 def get_family(family_id):
@@ -200,7 +210,7 @@ def get_family(family_id):
         return err
     fam = Family.query.get_or_404(family_id)
     return jsonify({"id": fam.id, "name": fam.name, "my_role": m.role,
-                    "open_wishlists": fam.open_wishlists,
+                    **_settings(fam),
                     "join_code": fam.join_code if m.role == "admin" else None})
 
 
@@ -228,18 +238,18 @@ def rename_family(family_id):
         return err
     fam = Family.query.get_or_404(family_id)
     data = json_body()
-    # Either field may come on its own: the clan name and the wishlist switch are
-    # saved separately on Manage My Clan.
-    if "name" in data or "open_wishlists" not in data:
+    # Any field may come on its own: the clan name and each settings switch are saved
+    # separately on Manage My Clan.
+    if "name" in data or not any(f in data for f in CLAN_SWITCHES):
         name = clean_text(data.get("name"), CLAN_NAME_MAX, "Clan name")
         if not name:
             return jsonify({"error": "Please give your clan a name."}), 400
         fam.name = name
-    if "open_wishlists" in data:
-        fam.open_wishlists = parse_bool(data["open_wishlists"], "Everyone sees every wishlist")
+    for field, label in CLAN_SWITCHES.items():
+        if field in data:
+            setattr(fam, field, parse_bool(data[field], label))
     db.session.commit()
-    return jsonify({"ok": True, "family": {"id": fam.id, "name": fam.name,
-                                           "open_wishlists": fam.open_wishlists}})
+    return jsonify({"ok": True, "family": {"id": fam.id, "name": fam.name, **_settings(fam)}})
 
 
 @bp.get("/families/<int:family_id>/members")

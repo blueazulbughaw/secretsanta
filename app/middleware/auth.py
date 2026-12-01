@@ -1,11 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 import jwt
 from flask import request, jsonify, g, current_app, make_response
 
 from ..extensions import db
-from ..models import User, FamilyMember, EventParticipant
+from ..models import User, FamilyMember, EventParticipant, Family
 
 COOKIE_NAME = "gc_token"
 
@@ -115,4 +115,18 @@ def require_event_access(ev):
         event_id=ev.id, user_id=g.user.id, is_participating=True).first()
     if m.role != "admin" and not joining:
         return None, (jsonify({"error": "You're not part of this event."}), 403)
+    if hidden_from(ev, m):
+        return None, (jsonify({"error": "Your clan admin has put away past events."}), 403)
     return m, None
+
+
+def event_is_over(ev):
+    return ev.status == "completed" or ev.event_date < date.today()
+
+
+def hidden_from(ev, member):
+    """True when the clan admin turned off "members see past events" and this one is over.
+    Clan admins always see every event."""
+    if member.role == "admin" or not event_is_over(ev):
+        return False
+    return not Family.query.get(ev.family_id).show_past_events

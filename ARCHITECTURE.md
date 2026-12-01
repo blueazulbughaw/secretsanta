@@ -140,7 +140,8 @@ All JSON, prefixed `/api`. 🔒 = auth required, 👑 = family admin.
 
 **Assignments**
 - `POST /events/:id/assignments/generate` 👑 — runs validation + matcher (see §6). Every event has its OWN draw, and a draw avoids giver→giftee pairs from all of the clan's earlier exchanges (`solve_distinct`); if the group is too small for that it avoids at least the latest exchange's pairs, and the response's `repeated` says how many pairs still repeat an earlier one (0 normally)
-- `GET /events/:id/assignments/mine` 🔒 — my giftee (name or codename, plus `giftee_user_id`); their wishlist is on their profile, i.e. `GET /events/:id/wishlists/clan` (there is no separate giver-only wishlist endpoint)
+- `GET /events/:id/assignments/mine` 🔒 — my giftee (name or codename, plus `giftee_user_id`); their wishlist is on their profile, i.e. `GET /events/:id/wishlists/clan` (there is no separate giver-only wishlist endpoint). It also says `revealed`: until the person has watched the 15-second countdown reveal (`/events/:id/my-person`, `playGifteeReveal` in app.js), the app shows "Reveal My Giftee" instead of the name. Looking it up never counts as peeking.
+- `POST /events/:id/assignments/mine/reveal` 🔒 — the reveal has played; sets `revealed_at` (what the admin's "X of Y have peeked" counts). Refused on an archived event
 - `DELETE /events/:id/assignments` 👑 — only while status ≠ completed; re-roll
 
 **Wishlists**
@@ -162,6 +163,12 @@ All JSON, prefixed `/api`. 🔒 = auth required, 👑 = family admin.
 **App admin** — `POST /auth/admin-login` (the /ss-admin screen; only `is_app_admin` accounts, which `/auth/login-password` and `/auth/verify-otp` refuse), `GET /app-admin/clans` 🔒 (only `users.is_app_admin`; 403 for everyone else) — every clan: name, join code, event count, members (display name, username, household, role, active). Never assignments. Also lists `no_clan` (accounts in no clan). `DELETE /app-admin/clans/:id` (the clan and everything in it; accounts stay), `DELETE /app-admin/users/:id` (the account, from every clan; 400 while in a drawn event or a clan's only admin).
 
 **Notifications** — `GET /notifications` 🔒, `POST /notifications/:id/read` 🔒, `POST /notifications/read-all` 🔒, `GET /push/key` 🔒 (VAPID public key, null = push off), `POST /push/subscribe` 🔒 (this device; reassigned to whoever signs in on it), `POST /push/unsubscribe` 🔒. Every notification is also sent by Web Push to the person's subscribed devices (services/push_service.py). Deleting an announcement, event or clan deletes the notifications about it
+
+### Clan rules and wishlist deadlines
+- `PATCH /families/:id` (clan admin) takes any of the switches on Manage My Clan's "Clan rules" card, each saved on its own: `open_wishlists`, `allow_gift_cards`, `show_past_events` (all default on).
+- `allow_gift_cards` off: adding or editing a wishlist gift whose name, notes or link mention a gift card (`GIFT_CARD_RE` in api/wishlists.py: gift card / giftcard / gift-card / gift certificate / gift voucher) is refused with a 400 (`gift_card: true`), and every other clan admin gets a `gift_card` notification with who tried and exactly what they typed.
+- `show_past_events` off: members don't see events that are over (archived, or the date has passed) - not in the event list, and `require_event_access` answers 403 for them. Clan admins still see everything.
+- `events.wishlist_deadline` (optional, on the event form, editable after the draw): after that day no new gifts can be added (editing existing ones still works). Until then, every morning cron runs `flask send-reminders` (services/reminder_service.py): each person joining with an empty wishlist gets a `wishlist_reminder` (bell + phone), and the clan admins get one `wishlist_report` listing who that still is. Yesterday's copies are removed first, so the bell holds one current reminder. Live crontab: `0 9 * * *` in the repo folder with `FLASK_DEBUG=1` (see the deploy notes for why).
 
 ## 6. Matching algorithm
 

@@ -1639,6 +1639,9 @@ const TBA = `<span class="muted">To be announced</span>`;
 // My giftee's name for an event; a link to their profile unless codenames are on
 // (the profile would reveal the real name). `d` is my assignment (assigned: true).
 function gifteeLink(ev, d) {
+  if (!d.revealed && ev.status !== "completed") {
+    return `<a class="person-link reveal-link" href="#/events/${ev.id}/my-person">🎁 Reveal My Giftee →</a>`;
+  }
   return ev.use_codenames || !d.giftee_user_id
     ? `<strong>${esc(d.giftee_display_name)}</strong>`
     : `<a class="person-link" href="#/events/${ev.id}/clan/${d.giftee_user_id}"><strong>${esc(d.giftee_display_name)}</strong> →</a>`;
@@ -1660,6 +1663,8 @@ function dashEventBlock(e, d) {
         <dt>My Giftee</dt><dd>${gifteeHtml}</dd>
         <dt>Date</dt><dd>${esc(fmtEventDate(e.event_date))}</dd>
         ${e.theme ? `<dt>Theme</dt><dd>${esc(e.theme)}</dd>` : ""}
+        ${e.wishlist_deadline && e.wishlist_deadline >= todayIso() && e.status !== "completed"
+          ? `<dt>Wishlist due</dt><dd>${esc(fmtEventDate(e.wishlist_deadline))}</dd>` : ""}
       </dl>
       <div class="event-actions">
         <button class="btn btn-outline" onclick="go('/events/${e.id}/wishlist')">My Wishlist</button>
@@ -1830,9 +1835,7 @@ route(/^\/events$/, async () => {
     <h2 class="section-title" style="margin-top:0">Upcoming</h2>
     ${upcoming.length ? upcoming.map(card).join("")
       : `<div class="card"><p class="muted" style="margin:0">${FAMILY.role === "admin" ? NOT_JOINING_ADMIN : NOT_JOINING}</p></div>`}
-    <h2 class="section-title">Past</h2>
-    ${past.length ? past.map(card).join("")
-      : `<div class="card"><p class="muted" style="margin:0">No past events yet.</p></div>`}
+    ${past.length ? `<h2 class="section-title">Past</h2>${past.map(card).join("")}` : ""}
   `);
 });
 // The old Past Events address still works.
@@ -1872,6 +1875,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
     detailRow("Game master", gm ? `<a class="person-link" href="#/events/${id}/clan/${gm.id}">${esc(gm.display_name)}</a>` : ""),
     detailRow("Theme", esc(ev.theme)),
     detailRow("Gift amount", ev.budget_amount ? `${esc(ev.budget_currency)} ${ev.budget_amount}` : ""),
+    detailRow("Last day to add gifts", ev.wishlist_deadline ? esc(fmtEventDate(ev.wishlist_deadline)) : ""),
     detailRow("Rules", esc(ev.rules)),
     detailRow("What to bring", esc(ev.what_to_bring)),
     detailRow("Additional Details", esc(ev.other_info)),
@@ -1958,6 +1962,10 @@ route(/^\/events\/(\d+)\/my-person$/, async (id) => {
   const [d, ev] = await Promise.all([api.get(`/events/${id}/assignments/mine`), api.get(`/events/${id}`)]);
   if (!d.assigned) return render("My Giftee", `<div class="card center"><p>${esc(d.message)}</p></div>`);
   const archived = ev.status === "completed";
+  const firstLook = !d.revealed && !archived;
+  // The names that flick past during the countdown (fetched first, so the page under it
+  // never shows the answer before the countdown is covering it).
+  const people = firstLook && !ev.use_codenames ? await api.get(`/events/${id}/attendees`).catch(() => []) : [];
   const budget = d.budget_amount
     ? `<p class="center muted">Gift budget: <strong>${esc(d.budget_currency)} ${d.budget_amount}</strong></p>` : "";
   render("My Giftee", `
@@ -1969,22 +1977,149 @@ route(/^\/events\/(\d+)\/my-person$/, async (id) => {
     ${ev.use_codenames || !d.giftee_user_id ? "" : `<button class="btn btn-primary" onclick="go('/events/${id}/clan/${d.giftee_user_id}')">See Their Wishlist</button>`}
     ${archived ? "" : `<button class="btn btn-secondary" onclick="go('/events/${id}/messages/giftee')">Send Them a Secret Message</button>`}
   `, { card: true });
+  if (!firstLook) return;
+  // First look: play the countdown over the page, then remember it's been seen.
+  playGifteeReveal(d.giftee_display_name, people.filter(u => u.id !== ME.user.id).map(u => u.display_name),
+    () => api.post(`/events/${id}/assignments/mine/reveal`).catch(() => {}));
 });
+
+// The 15-second countdown that reveals someone's giftee the first time they look. Runs on
+// the clock (not frame counts) so a backgrounded tab still finishes on time; leaving the
+// page part-way stops it without counting as seen. `onRevealed` runs as the name appears.
+const REVEAL_SECONDS = 15;
+const SHUFFLE_EMOJI = ["🎁", "🎄", "⭐", "🎅", "❄️", "🔔", "🦌", "🍪"];
+function playGifteeReveal(name, otherNames, onRevealed) {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pool = otherNames.length > 1 ? otherNames : SHUFFLE_EMOJI;
+  const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (_) { /* not supported */ } };
+  const stage = h(`
+    <div class="reveal-stage" role="dialog" aria-modal="true" aria-label="Revealing your giftee">
+      <div class="reveal-countdown">
+        <p class="reveal-kicker">Drawing your giftee…</p>
+        <div class="reveal-ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="ring-track" cx="60" cy="60" r="54"></circle>
+            <circle class="ring-fill" cx="60" cy="60" r="54"></circle>
+          </svg>
+          <span class="reveal-count">${REVEAL_SECONDS}</span>
+        </div>
+        <div class="reveal-gift" aria-hidden="true">🎁</div>
+        <p class="reveal-shuffle" aria-hidden="true">&nbsp;</p>
+      </div>
+      <div class="reveal-result" aria-live="polite" hidden>
+        <p class="reveal-kicker">You are giving a gift to…</p>
+        <div class="reveal-final"></div>
+        <p class="reveal-hint">Tap anywhere to continue</p>
+      </div>
+    </div>`).firstElementChild;
+  document.body.append(stage);
+  document.body.classList.add("reveal-open");
+  const $ = (sel) => stage.querySelector(sel);
+  const countEl = $(".reveal-count"), shuffleEl = $(".reveal-shuffle");
+  stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "ease-out" });
+
+  const start = performance.now();
+  let shown = REVEAL_SECONDS, lastShuffle = 0, raf = 0, revealed = false, closeTimer = 0;
+  const close = () => {
+    cancelAnimationFrame(raf);
+    clearTimeout(closeTimer);
+    window.removeEventListener("hashchange", close);
+    document.body.classList.remove("reveal-open");
+    if (!stage.isConnected) return;
+    stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 150 : 300, easing: "ease-in" })
+      .finished.then(() => stage.remove(), () => stage.remove());
+  };
+  window.addEventListener("hashchange", close);
+
+  const pop = (el, big) => el.animate(reduce
+    ? [{ opacity: .4 }, { opacity: 1 }]
+    : [{ transform: `scale(${big ? 1.6 : 1.35})`, opacity: .35 }, { transform: "scale(1)", opacity: 1 }],
+    { duration: 450, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+
+  const reveal = () => {
+    revealed = true;
+    $(".reveal-countdown").hidden = true;
+    $(".reveal-result").hidden = false;
+    const finalEl = $(".reveal-final");
+    finalEl.textContent = name;
+    stage.classList.add("is-revealed");
+    finalEl.animate(reduce
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ transform: "scale(.3)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }],
+      { duration: reduce ? 300 : 700, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+    $(".reveal-hint").animate([{ opacity: 0 }, { opacity: 0, offset: .6 }, { opacity: 1 }], { duration: 1500 });
+    if (!reduce) confettiBurst(stage);
+    buzz([60, 40, 120]);
+    onRevealed();
+    stage.addEventListener("click", close);
+    closeTimer = setTimeout(close, 9000);
+  };
+
+  const tick = (now) => {
+    const elapsed = (now - start) / 1000;
+    const left = Math.ceil(REVEAL_SECONDS - elapsed);
+    if (left < shown && left > 0) {
+      shown = left;
+      countEl.textContent = left;
+      pop(countEl, left <= 3);
+      if (left <= 3) { stage.classList.add("is-final"); buzz(30); }
+    }
+    // The names flick past quickly at first, then slow down toward the reveal.
+    if (!reduce) {
+      const gap = 70 + 420 * Math.pow(Math.min(elapsed / REVEAL_SECONDS, 1), 2);
+      if (now - lastShuffle > gap) {
+        lastShuffle = now;
+        shuffleEl.textContent = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+    if (elapsed >= REVEAL_SECONDS) { if (!revealed) reveal(); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function confettiBurst(host) {
+  const colors = ["#C0392B", "#2E7D4F", "#F5C518", "#FFFFFF"];
+  const box = document.createElement("div");
+  box.className = "confetti";
+  box.setAttribute("aria-hidden", "true");
+  host.append(box);
+  const reach = Math.min(window.innerWidth, 760) * 0.55;
+  for (let i = 0; i < 90; i++) {
+    const piece = document.createElement("i");
+    piece.style.background = colors[i % colors.length];
+    piece.style.width = `${6 + Math.random() * 6}px`;
+    piece.style.height = `${8 + Math.random() * 10}px`;
+    box.append(piece);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 80 + Math.random() * reach;
+    const x = Math.cos(angle) * dist, y = Math.sin(angle) * dist * 0.75 - 140;
+    const spin = (Math.random() * 2 - 1) * 720;
+    piece.animate([
+      { transform: "translate(0, 0) rotate(0deg)", opacity: 1 },
+      { transform: `translate(${x}px, ${y}px) rotate(${spin / 2}deg)`, opacity: 1, offset: .35 },
+      { transform: `translate(${x * 1.15}px, ${y + 320 + Math.random() * 320}px) rotate(${spin}deg)`, opacity: 0 },
+    ], { duration: 2200 + Math.random() * 1400, easing: "cubic-bezier(.2, .7, .4, 1)", fill: "forwards" });
+  }
+  setTimeout(() => box.remove(), 4000);
+}
 
 route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
   const d = await api.get(`/events/${id}/wishlists/mine`);
   const full = d.items.length >= d.limit;
+  const closed = d.archived || d.deadline_passed;
   render("My Wishlist", `
     <div id="msg"></div>
     ${d.archived ? archivedBanner() : ""}
+    ${!d.archived ? wishRulesNote(d) : ""}
     <div class="wish-toolbar">
       <p class="muted" style="margin:0">${d.items.length} of ${d.limit} gifts${full && !d.archived ? " — your list is full" : ""}</p>
-      ${full || d.archived ? "" : `<button class="btn btn-primary" style="width:auto;margin:0" id="newWishBtn">+ Add a Gift Idea</button>`}
+      ${full || closed ? "" : `<button class="btn btn-primary" style="width:auto;margin:0" id="newWishBtn">+ Add a Gift Idea</button>`}
     </div>
     ${d.items.length > 1 && !d.archived ? `<p class="muted" style="margin-top:0">Press and hold a gift, then drag it to change its priority. The gift at the top is the one you want most.</p>` : ""}
     ${d.items.length
       ? `<div class="wish-grid" id="myWishGrid"></div>`
-      : `<div class="card"><p class="muted" style="margin:0">Your list is empty. Add your first gift idea!</p></div>`}
+      : `<div class="card"><p class="muted" style="margin:0">${closed ? "Your list is empty." : "Your list is empty. Add your first gift idea!"}</p></div>`}
   `);
   const grid = document.getElementById("myWishGrid");
   if (grid) {
@@ -2001,11 +2136,24 @@ route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
   if (newBtn) newBtn.onclick = () => go(`/events/${id}/wishlist/new`);
 });
 
+// The clan's wishlist rules, said once at the top of My Wishlist and the gift form.
+function wishRulesNote(d) {
+  const notes = [];
+  if (d.deadline) {
+    notes.push(d.deadline_passed
+      ? `The last day to add gifts was ${esc(fmtEventDate(d.deadline))}. You can still change the gifts already on your list.`
+      : `Please add your gifts by <strong>${esc(fmtEventDate(d.deadline))}</strong>.`);
+  }
+  if (!d.gift_cards_allowed) notes.push("No gift cards, please. Your clan admin asked for real gifts this time.");
+  return notes.length ? `<div class="alert alert-info">${notes.join("<br>")}</div>` : "";
+}
+
 // Add / edit share one form; `item` is null when adding.
 function renderWishForm(eventId, d, item) {
   const editing = !!item;
   render(editing ? "Edit Gift Idea" : "Add a Gift Idea", `
     <div id="msg"></div>
+    ${wishRulesNote(d)}
     <label for="iname">What would you love?</label>
     <input id="iname" maxlength="200" value="${esc(editing ? item.item_name : "")}">
     <label for="idesc">Anything else they should know? <span class="muted">(optional)</span></label>
@@ -2054,6 +2202,9 @@ function wishFormBlocked(eventId, msg) {
 route(/^\/events\/(\d+)\/wishlist\/new$/, async (id) => {
   const d = await api.get(`/events/${id}/wishlists/mine`);
   if (d.archived) return wishFormBlocked(id, "This event is archived, so wishlists are view-only.");
+  if (d.deadline_passed) {
+    return wishFormBlocked(id, `The last day to add gifts was ${fmtEventDate(d.deadline)}. Please ask your clan admin if you still need to add something.`);
+  }
   if (d.items.length >= d.limit) {
     return wishFormBlocked(id, `Your list is full (${d.limit} gifts). Remove one to add another.`);
   }
@@ -2396,6 +2547,20 @@ function nameListCard(title, names, empty, path, buttonLabel, columnHeader = "")
     </section>`;
 }
 
+// The on/off clan rules on Manage My Clan (CLAN_SWITCHES in api/families.py). Each saves as
+// soon as it's ticked.
+const CLAN_SWITCHES = [
+  { field: "open_wishlists", label: "Everyone can see and buy from every wishlist",
+    off: "When this is off, members only see their giftee's wishlist.",
+    onSaved: "Everyone can see every wishlist.", offSaved: "Members now see only their giftee's wishlist." },
+  { field: "allow_gift_cards", label: "Gift cards are allowed on wishlists",
+    off: "When this is off, a gift card can't be added, and you're told who tried and what they typed.",
+    onSaved: "Gift cards are allowed.", offSaved: "Gift cards can't be added to wishlists now." },
+  { field: "show_past_events", label: "Members can see past events",
+    off: "When this is off, events that are over are hidden from members. You still see them all.",
+    onSaved: "Members can see past events.", offSaved: "Past events are now hidden from members." },
+];
+
 route(/^\/admin$/, async () => {
   const [fam, events, members, households, waiting] = await Promise.all([
     api.get(`/families/${FAMILY.id}`),
@@ -2422,9 +2587,10 @@ route(/^\/admin$/, async () => {
     </section>
 
     <section class="card form-card">
-      <h2>Wishlists</h2>
-      <div class="check-row"><input type="checkbox" id="openWishlists" ${fam.open_wishlists ? "checked" : ""}><label for="openWishlists" style="margin:0">Everyone can see and buy from every wishlist</label></div>
-      <p class="muted" style="margin-bottom:0">When this is off, members only see their giftee's wishlist.</p>
+      <h2>Clan rules</h2>
+      ${CLAN_SWITCHES.map(c => `
+      <div class="check-row"><input type="checkbox" id="sw_${c.field}" data-switch="${c.field}" ${fam[c.field] ? "checked" : ""}><label for="sw_${c.field}" style="margin:0">${c.label}</label></div>
+      <p class="muted switch-hint">${c.off}</p>`).join("")}
       <div id="wishMsg"></div>
     </section>
 
@@ -2455,14 +2621,13 @@ route(/^\/admin$/, async () => {
       document.getElementById("nameMsg").innerHTML = alertBox("Clan name saved!", true);
     } catch (e) { showError(e); }
   };
-  const openBox = document.getElementById("openWishlists");
-  openBox.onchange = async () => {
+  $app.querySelectorAll("[data-switch]").forEach(box => box.onchange = async () => {
+    const c = CLAN_SWITCHES.find(x => x.field === box.dataset.switch);
     try {
-      await api.patch(`/families/${FAMILY.id}`, { open_wishlists: openBox.checked });
-      document.getElementById("wishMsg").innerHTML = alertBox(openBox.checked
-        ? "Saved. Everyone can see every wishlist." : "Saved. Members now see only their giftee's wishlist.", true);
-    } catch (e) { openBox.checked = !openBox.checked; showError(e); }
-  };
+      await api.patch(`/families/${FAMILY.id}`, { [c.field]: box.checked });
+      document.getElementById("wishMsg").innerHTML = alertBox(`Saved. ${box.checked ? c.onSaved : c.offSaved}`, true);
+    } catch (e) { box.checked = !box.checked; showError(e); }
+  });
   document.getElementById("newCodeBtn").onclick = async () => {
     if (!confirm("Make a new clan code? The old code and registration link stop working. Everyone already in the clan stays in.")) return;
     try {
@@ -2813,6 +2978,9 @@ async function renderEventForm(ev) {
     <input id="edate" type="date" value="${esc(editing ? ev.event_date : "")}">
     <label for="etime">Time <span class="muted">(optional)</span></label>
     <input id="etime" type="time" value="${esc(editing ? ev.event_time || "" : "")}">
+    <label for="edeadline">Last day to add wishlist gifts <span class="muted">(optional)</span></label>
+    <input id="edeadline" type="date" value="${esc(editing ? ev.wishlist_deadline || "" : "")}">
+    <p class="muted field-hint">Until then, anyone with an empty wishlist gets a reminder every morning, and you get a list of who they are.</p>
     <label for="eplace">Where <span class="muted">(optional)</span></label>
     <input id="eplace" maxlength="255" value="${esc(editing ? ev.location : "")}">
     <label for="etheme">Theme <span class="muted">(optional)</span></label>
@@ -2886,6 +3054,7 @@ async function renderEventForm(ev) {
       name: val("ename"),
       event_date: val("edate"),
       event_time: val("etime"),
+      wishlist_deadline: val("edeadline"),
       location: val("eplace"),
       theme: val("etheme"),
       budget_amount: val("ebudget") || null,

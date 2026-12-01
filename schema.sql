@@ -75,6 +75,8 @@ CREATE TABLE families (
   created_by  BIGINT UNSIGNED NOT NULL,
   created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   open_wishlists TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members see only their giftee's wishlist
+  allow_gift_cards TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = gift cards refused on wishlists, admins told
+  show_past_events TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members don't see events that are over
   CONSTRAINT fk_families_creator FOREIGN KEY (created_by)
     REFERENCES users(id) ON DELETE RESTRICT,
   INDEX idx_families_join_code (join_code)
@@ -147,6 +149,7 @@ CREATE TABLE events (
   budget_amount      DECIMAL(10,2) NULL,       -- NULL = no budget rule
   budget_currency    CHAR(3) NOT NULL DEFAULT 'USD',
   wishlist_limit     TINYINT UNSIGNED NOT NULL DEFAULT 5,
+  wishlist_deadline  DATE NULL,  -- last day to add gifts; daily reminders until then
   use_codenames      TINYINT(1) NOT NULL DEFAULT 0,
   allow_same_household TINYINT(1) NOT NULL DEFAULT 0, -- admin can relax the rule
   status             ENUM('draft','open','matched','completed','cancelled')

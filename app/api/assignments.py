@@ -4,7 +4,8 @@ from flask import Blueprint, jsonify, g
 
 from ..extensions import db
 from ..models import Event, Assignment, EventParticipant, User, Message
-from ..middleware.auth import require_auth, require_family_member, require_family_admin, require_event_access
+from ..middleware.auth import (require_auth, require_family_member, require_family_admin, require_event_access,
+                               archived_error)
 from ..services.matching_service import generate_assignments, MatchingError
 
 bp = Blueprint("assignments", __name__)
@@ -41,13 +42,34 @@ def mine(event_id):
         p = EventParticipant.query.filter_by(event_id=ev.id, user_id=a.receiver_id).first()
         if p and p.codename:
             display = p.codename
-    if not a.revealed_at:
-        a.revealed_at = datetime.utcnow()
-        db.session.commit()
-    return jsonify({"assigned": True, "giftee_display_name": display,
+    # `revealed` says whether they've watched the countdown reveal yet (until then the app
+    # shows a "Reveal My Giftee" button in place of the name - see POST .../mine/reveal).
+    return jsonify({"assigned": True, "revealed": a.revealed_at is not None,
+                    "giftee_display_name": display,
                     "giftee_user_id": a.receiver_id,
                     "budget_amount": float(ev.budget_amount) if ev.budget_amount else None,
                     "budget_currency": ev.budget_currency})
+
+
+@bp.post("/events/<int:event_id>/assignments/mine/reveal")
+@require_auth
+def mark_revealed(event_id):
+    """The countdown reveal has played: from now on the name shows everywhere, and it
+    counts toward the clan admin's "X of Y have peeked"."""
+    ev = Event.query.get_or_404(event_id)
+    _, err = require_event_access(ev)
+    if err:
+        return err
+    err = archived_error(ev)
+    if err:
+        return err
+    a = Assignment.query.filter_by(event_id=ev.id, giver_id=g.user.id).first()
+    if not a:
+        return jsonify({"error": "Names haven't been drawn yet, or you're not in this event."}), 404
+    if not a.revealed_at:
+        a.revealed_at = datetime.utcnow()
+        db.session.commit()
+    return jsonify({"ok": True})
 
 
 @bp.delete("/events/<int:event_id>/assignments")

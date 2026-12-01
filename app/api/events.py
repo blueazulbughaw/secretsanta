@@ -9,7 +9,7 @@ from ..models import (Event, EventParticipant, FamilyMember, Assignment, Wishlis
 from ..services.photo_service import remove_photo
 from ..utils import parse_amount, clean_text, parse_bool, parse_id, json_body, InputError
 from ..middleware.auth import (require_auth, require_family_member, require_family_admin, archived_error,
-                               require_event_access)
+                               require_event_access, hidden_from)
 
 bp = Blueprint("events", __name__)
 
@@ -59,6 +59,15 @@ def _apply_details(ev, data):
             ev.event_time = time.fromisoformat(raw) if raw else None
         except ValueError:
             raise InputError("Please choose a valid time for the event.")
+    if "wishlist_deadline" in data:
+        raw = data.get("wishlist_deadline")
+        if raw in (None, ""):
+            ev.wishlist_deadline = None
+        else:
+            try:
+                ev.wishlist_deadline = _parse_date(raw)
+            except InputError:
+                raise InputError("Please choose a valid date for the wishlist deadline.")
     for field, (limit, label) in DETAIL_FIELDS.items():
         if field in data:
             multiline = limit > 255
@@ -113,6 +122,8 @@ def list_events(family_id):
             event_id=ev.id, user_id=g.user.id, is_participating=True).first() is not None
         if m.role != "admin" and not d["i_am_participating"]:
             continue  # members only see the events they're in; clan admins see them all
+        if hidden_from(ev, m):
+            continue  # the clan admin put past events away
         # Each event has its own set of participants (and so its own giftee/gifter pairs)
         d["participant_count"] = EventParticipant.query.filter_by(
             event_id=ev.id, is_participating=True).count()
