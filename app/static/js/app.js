@@ -819,6 +819,26 @@ function passwordFieldHTML(id, label, { autocomplete = "new-password", confirm =
     </div>`;
   return field(id, label, autocomplete) + (confirm ? field(id + "Confirm", "Confirm Password", autocomplete) : "");
 }
+// Usernames (new or changed): small letters and numbers only - see new_username() in
+// app/utils.py. Capitals become small as they type; a space or symbol turns the hint red.
+const USERNAME_HINT = "Small letters and numbers only, no spaces. Example: lolamimi";
+const USERNAME_RULE = "Usernames can only use small letters and numbers - no spaces or symbols. Example: lolamimi";
+function usernameProblem(v) {
+  if (/[^a-z0-9]/.test(v)) return USERNAME_RULE;
+  if (v.length < 3) return "Usernames need 3 to 60 letters or numbers.";
+  return null;
+}
+function wireUsernameField(input, hintEl) {
+  input.addEventListener("input", () => {
+    const pos = input.selectionStart;
+    const lower = input.value.toLowerCase();
+    if (lower !== input.value) { input.value = lower; input.setSelectionRange(pos, pos); }
+    if (!hintEl) return;
+    const bad = /[^a-z0-9]/.test(input.value);
+    hintEl.textContent = bad ? USERNAME_RULE : USERNAME_HINT;
+    hintEl.classList.toggle("field-warning", bad);
+  });
+}
 function wirePasswordToggles() {
   $app.querySelectorAll("[data-pw-toggle]").forEach((btn) => {
     const input = document.getElementById(btn.dataset.pwToggle);
@@ -1189,12 +1209,16 @@ function pageRegisterStart() {
     </div>
     <label for="newUsername">Create Username</label>
     <input id="newUsername" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <p class="muted field-hint" id="newUsernameHint">${USERNAME_HINT}</p>
     <div id="msg"></div>
     <button class="btn btn-primary" id="continueBtn">Continue</button>
     <button class="btn btn-quiet" id="loginInsteadBtn">I already have an account</button>
   `);
+  wireUsernameField(document.getElementById("newUsername"), document.getElementById("newUsernameHint"));
   document.getElementById("continueBtn").onclick = async () => {
-    const username = document.getElementById("newUsername").value.trim();
+    const username = document.getElementById("newUsername").value.trim().toLowerCase();
+    const problem = usernameProblem(username);
+    if (problem) return showError({ message: problem });
     try {
       const r = await api.post("/auth/login-start", { username });
       if (r.exists === false) pageRegister(username);
@@ -2930,6 +2954,7 @@ route(/^\/admin\/members$/, async () => {
       el.addEventListener("input", markChanged);
       el.addEventListener("change", markChanged);
     });
+    wireUsernameField(tr.querySelector("[data-username]"));
     saveBtn.onclick = async () => {
       const nameEl = tr.querySelector("[data-name]");
       const userEl = tr.querySelector("[data-username]");
@@ -2990,7 +3015,7 @@ route(/^\/admin\/members$/, async () => {
       <h2>Add a member</h2>
       <div class="inline-form-row">
         <div><label for="newName">Display Name</label><input id="newName" maxlength="120"></div>
-        <div><label for="newUsername">Username</label><input id="newUsername" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+        <div><label for="newUsername">Username</label><input id="newUsername" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="letters and numbers"></div>
         <div><label for="newPhone">Phone (optional)</label>
           <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
         </div>
@@ -3030,6 +3055,7 @@ route(/^\/admin\/members$/, async () => {
   });
   members.forEach(m => tbody.append(memberRow(m)));
 
+  wireUsernameField(document.getElementById("newUsername"));
   document.getElementById("addMemberBtn").onclick = async () => {
     try {
       const r = await api.post(`/families/${FAMILY.id}/members`, {

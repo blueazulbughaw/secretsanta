@@ -669,6 +669,7 @@ body.dragging-cards, body.dragging-cards * { cursor: grabbing !important; }
 /* A neutral heads-up (the clan's wishlist rules on My Wishlist and the gift form) */
 .alert-info { background: #FFF8DC; color: #5C4A00; border: 1px solid var(--yellow); font-weight: 500; }
 .field-hint, .switch-hint { font-size: .85rem; margin: .25rem 0 .9rem; }
+.field-hint.field-warning { color: var(--red); font-weight: 600; }
 .reveal-link { color: var(--red); font-weight: 700; }
 
 /* The giftee reveal: a 15-second countdown over the whole screen, then the name.

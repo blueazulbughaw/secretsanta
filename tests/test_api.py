@@ -1318,14 +1318,14 @@ def test_admin_can_choose_a_username_when_adding_a_member(app, users):
     url = f"/api/families/{fam['id']}/members"
     assert bob.post(url, json={"full_name": "Nope", "username": "nope1"}).status_code == 403
 
-    r = admin.post(url, json={"full_name": "Lola Nena", "username": "  Lola.Nena "})
-    assert r.status_code == 201 and r.get_json()["username"] == "lola.nena"     # tidied like a normal username
+    r = admin.post(url, json={"full_name": "Lola Nena", "username": "  LolaNena "})
+    assert r.status_code == 201 and r.get_json()["username"] == "lolanena"     # tidied like a normal username
     signed_in = app.test_client().post("/api/auth/login-password", json={
-        "username": "lola.nena", "password": r.get_json()["temp_password"]})
+        "username": "lolanena", "password": r.get_json()["temp_password"]})
     assert signed_in.status_code == 200
 
     # taken, badly formed, or just the display name again -> refused with a plain message
-    assert admin.post(url, json={"full_name": "Someone", "username": "lola.nena"}).status_code == 409
+    assert admin.post(url, json={"full_name": "Someone", "username": "lolanena"}).status_code == 409
     assert admin.post(url, json={"full_name": "Someone", "username": "no spaces!"}).status_code == 400
     r = admin.post(url, json={"full_name": "tito", "username": "tito"})
     assert r.status_code == 400 and "different from the username" in r.get_json()["error"]
@@ -1437,9 +1437,9 @@ def test_admin_can_edit_a_members_username(app, users):
     url = f"/api/families/{fam['id']}/members/{bob_m['membership_id']}"
 
     # changed, tidied like any username, and the person signs in with the new one
-    assert admin.patch(url, json={"username": "  Bobby.R "}).status_code == 200
+    assert admin.patch(url, json={"username": "  BobbyR "}).status_code == 200
     assert app.test_client().post("/api/auth/login-password",
-                                  json={"username": "bobby.r", "password": PASSWORD}).status_code == 200
+                                  json={"username": "bobbyr", "password": PASSWORD}).status_code == 200
     assert app.test_client().post("/api/auth/login-password",
                                   json={"username": BOB_USER, "password": PASSWORD}).status_code == 401
 
@@ -1449,14 +1449,14 @@ def test_admin_can_edit_a_members_username(app, users):
     r = admin.patch(url, json={"username": "Bob", "full_name": "bob"})               # "Bob" is tidied to "bob" == display "bob"
     assert r.status_code == 400 and "different from the username" in r.get_json()["error"]
     assert next(m for m in admin.get(f"/api/families/{fam['id']}/members").get_json()
-                if m["membership_id"] == bob_m["membership_id"])["user"]["username"] == "bobby.r"
+                if m["membership_id"] == bob_m["membership_id"])["user"]["username"] == "bobbyr"
 
     # the edit row sends every field on Save; unchanged values (even an old account whose
     # display name equals its username) must still save
     from app.models import User
-    User.query.filter_by(username="bobby.r").first().full_name = "bobby.r"
+    User.query.filter_by(username="bobbyr").first().full_name = "bobbyr"
     db.session.commit()
-    assert admin.patch(url, json={"full_name": "bobby.r", "username": "bobby.r", "phone": "", "email": ""}).status_code == 200
+    assert admin.patch(url, json={"full_name": "bobbyr", "username": "bobbyr", "phone": "", "email": ""}).status_code == 200
 
     # members can't
     assert bob.patch(url, json={"username": "hax"}).status_code == 403
@@ -2396,3 +2396,24 @@ def test_the_bell_shows_only_the_active_clans_notifications(app, users):
     left = [n for n in bob.get("/api/notifications").get_json()["items"] if not n["is_read"]]
     assert [n["title"] for n in left] == ["Elsewhere"]
     assert bob.get("/api/notifications?family_id=abc").status_code == 400
+
+
+def test_new_usernames_are_small_letters_and_numbers_only(app, users):
+    fam, admin = users["_family"], users[ADMIN_USER]
+    c = app.test_client()
+    for bad in ("lola mimi", "lola.mimi", "lola_mimi", "lola!", "ab"):
+        r = c.post("/api/auth/register", json={"username": bad, "password": PASSWORD, "full_name": "Lola"})
+        assert r.status_code == 400, bad
+    r = c.post("/api/auth/register", json={"username": " LolaMimi2 ", "password": PASSWORD, "full_name": "Lola"})
+    assert r.status_code in (200, 201) and r.get_json()["user"]["username"] == "lolamimi2"
+    url = f"/api/families/{fam['id']}/members"
+    assert admin.post(url, json={"full_name": "Tito", "username": "tito ben"}).status_code == 400
+    # an older username with a dot still signs in, and saves untouched on the Members page
+    from app.models import User
+    User.query.filter_by(username=BOB_USER).first().username = "bob.old"
+    db.session.commit()
+    assert app.test_client().post("/api/auth/login-password",
+                                  json={"username": "bob.old", "password": PASSWORD}).status_code == 200
+    bob_m = next(m for m in admin.get(url).get_json() if m["user"]["username"] == "bob.old")
+    assert admin.patch(f"{url}/{bob_m['membership_id']}", json={"username": "bob.old"}).status_code == 200
+    assert admin.patch(f"{url}/{bob_m['membership_id']}", json={"username": "bob.new"}).status_code == 400

@@ -10,7 +10,8 @@ from ..models import Family, FamilyMember, Household, User, Event, EventParticip
 from ..middleware.auth import require_auth, require_family_member, require_family_admin
 from ..services import otp_service
 from ..services.notification_service import notify, notify_many
-from ..utils import (normalize_phone, normalize_username, hash_password, slugify_username_base,
+from ..utils import (normalize_phone, normalize_username, new_username as clean_new_username,
+                     hash_password, slugify_username_base,
                      clean_text, normalize_email, parse_id, parse_bool, json_body, InputError)
 
 bp = Blueprint("families", __name__)
@@ -294,7 +295,7 @@ def add_member(family_id):
 
     wanted = clean_text(data.get("username"), 60, "Username")
     if wanted:
-        username = normalize_username(wanted)
+        username = clean_new_username(wanted)
         if User.query.filter_by(username=username).first():
             return jsonify({"error": "That username is already taken."}), 409
         if username == full_name:
@@ -352,7 +353,10 @@ def update_member(family_id, membership_id):
         if not new_name:
             return jsonify({"error": "Name can't be empty."}), 400
     if "username" in data:
-        new_username = normalize_username(data.get("username"))
+        typed = data.get("username")
+        # unchanged (even an older one with a dot or dash) saves as it is; a new one follows the rule
+        new_username = (mem.user.username if isinstance(typed, str) and typed.strip().lower() == mem.user.username
+                        else clean_new_username(typed))
         if new_username != mem.user.username and User.query.filter_by(username=new_username).first():
             return jsonify({"error": "That username is already taken."}), 409
     # A display name can't just be the username - checked whenever either one changes, so an

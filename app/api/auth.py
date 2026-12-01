@@ -9,7 +9,7 @@ from ..services.settings_service import phone_login_on, phone_login_allowed
 from ..services.photo_service import save_photo, remove_photo
 from ..middleware.auth import (issue_token, set_auth_cookie, clear_auth_cookie,
                                require_auth, _current_user)
-from ..utils import (normalize_phone, normalize_username, hash_password, verify_password,
+from ..utils import (normalize_phone, normalize_username, new_username, hash_password, verify_password,
                      check_new_password, clean_text, normalize_email, parse_colors, json_body)
 
 bp = Blueprint("auth", __name__)
@@ -79,7 +79,7 @@ def send_code():
 @bp.post("/auth/register")
 def register():
     data = json_body()
-    username = normalize_username(data.get("username"))
+    username = new_username(data.get("username"))
     if User.query.filter_by(username=username).first():
         return jsonify({"error": "That username is already taken."}), 409
 

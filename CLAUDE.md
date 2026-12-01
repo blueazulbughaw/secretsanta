@@ -43,6 +43,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   can still set/change either for someone else from the Members page too. A new account
   missing a phone or household is nudged there by the dashboard's "Your next step" card
   (see Dashboard below); it just stops once both are set.
+- Usernames: new or changed ones are small letters and numbers only, 3-60 (`new_username` in
+  app/utils.py; mirrored by `usernameProblem`/`wireUsernameField` in app.js, which lowercases
+  as they type and turns the hint red on a space or symbol). Spaces/symbols are refused, never
+  silently dropped. Signing in still uses the older, looser `normalize_username`, so existing
+  usernames with . _ - (e.g. ss_admin) keep working and save untouched on the Members page.
 - Display name: it is the name the clan sees ("Display Name" in every label; where people type
   or see their own it reads "Display Name (what your family calls you)"), separate from
   the username. Sign-up asks for it (required, must differ from the username). After that

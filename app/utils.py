@@ -163,6 +163,23 @@ def normalize_username(raw: str) -> str:
     return username
 
 
+USERNAME_RULE = ("Usernames can only use small letters and numbers - no spaces or symbols. "
+                 "Example: lolamimi")
+
+
+def new_username(raw: str) -> str:
+    """A username being created or changed: small letters and numbers only, 3-60 of them.
+    Capitals are simply made small; spaces and symbols are refused (not silently dropped,
+    so nobody ends up with a username they didn't type). Signing in still goes through
+    normalize_username, so older usernames with dots, dashes or underscores keep working."""
+    username = (raw if isinstance(raw, str) else "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9]+", username):
+        raise InputError(USERNAME_RULE)
+    if not 3 <= len(username) <= 60:
+        raise InputError("Usernames need 3 to 60 letters or numbers.")
+    return username
+
+
 def slugify_username_base(full_name: str) -> str:
     """Best-effort username base from a display name, e.g. "Bob Smith" -> "bobsmith"."""
     base = re.sub(r"[^a-z0-9]", "", (full_name or "").lower())[:40]
