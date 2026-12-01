@@ -26,6 +26,7 @@ let ME = null;          // { user, families }
 let FAMILY = null;      // active family {id, name, role}
 let PENDING_JOIN_CODE = null;
 let PENDING_JOIN_CLAN_NAME = null;   // set once confirmOrFixJoinCode/pageJoinClan has looked up PENDING_JOIN_CODE
+let JOIN_NOTICE = null;   // {text, ok}: shown on the first page after a registration link is used by an existing account
 let IS_REGISTER_ENTRY = false;
 let IS_ADMIN_ENTRY = false;    // opened /ss-admin, the app admin's own sign-in
 let _otpAbortController = null;  // see startOtpAutofill() below
@@ -766,6 +767,22 @@ async function boot() {
   if (!ME.user.full_name) return pageName();
   if (ME.must_change_password) return pageForcedPasswordChange();
   if (ME.needs_security_setup) return pageSecuritySetup(true);
+  // A registration link (or "Sign in to join") used by someone who already has an account:
+  // ask to join that clan now, the same request a new account makes.
+  if (PENDING_JOIN_CODE && !ME.user.is_app_admin) {
+    const code = PENDING_JOIN_CODE;
+    PENDING_JOIN_CODE = null;
+    PENDING_JOIN_CLAN_NAME = null;
+    if (/^\/join\//i.test(location.pathname) || /^#\/join\//i.test(location.hash)) {
+      history.replaceState(null, "", "/#/");
+    }
+    try {
+      const r = await api.post("/families/join", { join_code: code });
+      JOIN_NOTICE = { text: r.message, ok: true };
+      ME = await api.get("/auth/me");
+      FAMILY = ME.families.length ? pickFamily() : null;
+    } catch (e) { JOIN_NOTICE = { text: e.message, ok: false }; }
+  }
   // The app admin account doesn't need a clan: it lands on All Clans instead
   if (ME.families.length === 0 || IS_ADMIN_ENTRY) {
     IS_ADMIN_ENTRY = false;
@@ -779,6 +796,7 @@ async function boot() {
   // sign-in form, right after login) would flash misstyled: unstyled-looking, left-aligned,
   // full width, for exactly as long as that render takes.
   await navigate();
+  if (JOIN_NOTICE) { $app.prepend(h(alertBox(JOIN_NOTICE.text, JOIN_NOTICE.ok))); JOIN_NOTICE = null; }
   $sidebar.hidden = false;
   $menuBtn.hidden = false;
   $shell.classList.add("authed");
@@ -877,6 +895,10 @@ function pageLogin() {
     } catch (e) { showError(e); }
   };
   document.getElementById("useCodeBtn").onclick = (e) => { e.preventDefault(); pagePhoneEntry(); };
+  if (PENDING_JOIN_CODE) {
+    document.getElementById("msg").innerHTML =
+      alertBox(`Sign in to join ${PENDING_JOIN_CLAN_NAME || "your clan"}.`, true);
+  }
   // The app admin can turn texted codes off for everyone (All Clans > Sign-in)
   api.get("/auth/options").then(o => {
     const row = document.getElementById("useCodeRow");
@@ -940,9 +962,18 @@ function pageConfirmJoinClan(code, clanName) {
       <p class="muted">Is this the clan you're trying to join?</p>
     </div>
     <button class="btn btn-primary" id="confirmJoinBtn">Yes, Join This Clan</button>
-    <button class="btn btn-quiet" id="notRightClanBtn">That's Not It - Try Another Code</button>
+    <p class="login-link">Already have an account? <a href="#" id="haveAccountLink">Sign in to join</a></p>
+    <p class="login-link"><a href="#" id="notRightClanBtn">That's not it - try another code</a></p>
   `);
-  document.getElementById("notRightClanBtn").onclick = () => pageJoinClan();
+  document.getElementById("notRightClanBtn").onclick = (e) => { e.preventDefault(); pageJoinClan(); };
+  // Someone who already has an account (e.g. joining a second clan): sign in, and boot()
+  // sends the join request with the remembered code.
+  document.getElementById("haveAccountLink").onclick = (e) => {
+    e.preventDefault();
+    PENDING_JOIN_CODE = code;
+    PENDING_JOIN_CLAN_NAME = clanName;
+    pageLogin();
+  };
   document.getElementById("confirmJoinBtn").onclick = () => {
     // Same effect as landing on a shared #/join/CODE link (captureEntryIntent() sets this
     // from the URL on a fresh page load); setting it directly here does the same thing

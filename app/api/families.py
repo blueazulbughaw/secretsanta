@@ -90,7 +90,7 @@ def join_family():
     code = _clean_join_code(json_body().get("join_code"))
     fam = Family.query.filter_by(join_code=code).first()
     if not fam:
-        return jsonify({"error": "We couldn't find a family with that code."}), 404
+        return jsonify({"error": "We couldn't find a clan with that code."}), 404
     info = {"id": fam.id, "name": fam.name}
     if FamilyMember.query.filter_by(family_id=fam.id, user_id=g.user.id).first():
         return jsonify({"ok": True, "family": info, "pending": False,

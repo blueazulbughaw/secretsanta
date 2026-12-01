@@ -206,6 +206,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   instead TAPPING the QR code shares the picture with the link in the text (joinQrHtml /
   wireJoinQr; saves it on a computer). The phone's long-press menu is off on it, because its
   "Share image" attaches the page address (/#/admin), not the registration link.
+- A registration link (/join/CODE) opened by someone who ALREADY has an account: the "Is this
+  the clan?" screen has "Already have an account? Sign in to join"; the sign-in page then says
+  "Sign in to join <clan>", and after any sign-in (or if they were already signed in) boot()
+  sends POST /families/join with the remembered PENDING_JOIN_CODE and shows the answer
+  (JOIN_NOTICE) on the first page. Never make them pick a second username.
 - More than one clan: a person can be in several clans (Settings > "Join another
   clan": shows the code's clan name first, then asks to join - same approval). The app shows one clan at a time: the sidebar
   brand becomes a "Clan" switcher once they're in 2+, and the choice is remembered per
