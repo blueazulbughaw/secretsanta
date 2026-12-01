@@ -347,7 +347,18 @@ def update_member(family_id, membership_id):
         mem.role = data["role"]
     if "household_id" in data:
         mem.household_id = _household_id(data["household_id"], family_id)
-    new_name, new_username = mem.user.full_name, mem.user.username
+    err = apply_account_edits(mem.user, data)
+    if err:
+        return err
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+def apply_account_edits(user, data):
+    """Display name, username, email and phone, as a clan admin edits them on the Members
+    page (and the app admin on All Users). Not committed. Returns the response to send on a
+    problem, or None."""
+    new_name, new_username = user.full_name, user.username
     if "full_name" in data:
         new_name = clean_text(data.get("full_name"), DISPLAY_NAME_MAX, "Display name")
         if not new_name:
@@ -355,34 +366,33 @@ def update_member(family_id, membership_id):
     if "username" in data:
         typed = data.get("username")
         # unchanged (even an older one with a dot or dash) saves as it is; a new one follows the rule
-        new_username = (mem.user.username if isinstance(typed, str) and typed.strip().lower() == mem.user.username
+        new_username = (user.username if isinstance(typed, str) and typed.strip().lower() == user.username
                         else clean_new_username(typed))
-        if new_username != mem.user.username and User.query.filter_by(username=new_username).first():
+        if new_username != user.username and User.query.filter_by(username=new_username).first():
             return jsonify({"error": "That username is already taken."}), 409
     # A display name can't just be the username - checked whenever either one changes, so an
     # older account that already has them equal can still be saved untouched.
-    if (new_name != mem.user.full_name or new_username != mem.user.username) and new_name == new_username:
+    if (new_name != user.full_name or new_username != user.username) and new_name == new_username:
         return jsonify({"error": "A display name should be different from the username."}), 400
-    mem.user.full_name, mem.user.username = new_name, new_username
+    user.full_name, user.username = new_name, new_username
     if "email" in data:
         email = normalize_email(data.get("email"))
         if email:
             existing = User.query.filter(db.func.lower(User.email) == email).first()
-            if existing and existing.id != mem.user_id:
+            if existing and existing.id != user.id:
                 return jsonify({"error": "That email is already in use."}), 409
-        mem.user.email = email or None
+        user.email = email or None
     if "phone" in data:
         raw = data.get("phone") or ""
         if raw:
             phone = normalize_phone(raw, data.get("phone_country", "US"))
             existing = User.query.filter_by(phone=phone).first()
-            if existing and existing.id != mem.user_id:
+            if existing and existing.id != user.id:
                 return jsonify({"error": "That phone number is already in use."}), 409
         else:
             phone = None
-        mem.user.phone = phone
-    db.session.commit()
-    return jsonify({"ok": True})
+        user.phone = phone
+    return None
 
 
 @bp.post("/families/<int:family_id>/members/<int:membership_id>/reset-password")

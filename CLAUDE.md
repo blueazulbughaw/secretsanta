@@ -222,7 +222,12 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   device (`pickFamily`/`switchClan` in app.js, localStorage `activeClanId`).
 - App admin (`users.is_app_admin`, set in the database - not a clan role): sidebar "All
   Clans" (`/app-admin`, GET /app-admin/clans) lists every clan with its members, usernames,
-  households, clan admins and the date and time each clan was created (no "start a clan" here). Read-only; never anything about a
+  households, clan admins and the date and time each clan was created (no "start a clan" here);
+  a clan can be renamed there (PATCH /app-admin/clans/:id). The sidebar's "App Admin" group also
+  has All Events (`/app-admin/events`: every event in every clan - edit name/date, delete via
+  `purge_event`) and All Users (`/app-admin/users`: every account - edit display name,
+  username, phone, email with the Members page's rules (`apply_account_edits` in
+  api/families.py), Reset Password (temporary, signs them out), Delete). Never anything about a
   draw. The app admin is its own account (`ss_admin`, in no clan) that signs in ONLY at
   /ss-admin (POST /auth/admin-login); the family sign-in and text-code sign-in refuse app
   admin accounts, and both answer the wrong kind of account with the same "Wrong username or

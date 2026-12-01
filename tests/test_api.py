@@ -2417,3 +2417,43 @@ def test_new_usernames_are_small_letters_and_numbers_only(app, users):
     bob_m = next(m for m in admin.get(url).get_json() if m["user"]["username"] == "bob.old")
     assert admin.patch(f"{url}/{bob_m['membership_id']}", json={"username": "bob.old"}).status_code == 200
     assert admin.patch(f"{url}/{bob_m['membership_id']}", json={"username": "bob.new"}).status_code == 400
+
+
+def test_app_admin_can_see_edit_and_delete_every_event_and_user(app, users):
+    from app.models import User, Event
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    ev = _drawn_event(users)
+    for url in ("/api/app-admin/events", "/api/app-admin/users"):
+        assert admin.get(url).status_code == 403          # a clan admin isn't the app admin
+    app.test_client().post("/api/auth/register", json={"username": "root", "password": PASSWORD, "full_name": "Root"})
+    User.query.filter_by(username="root").first().is_app_admin = True
+    db.session.commit()
+    root = app.test_client()
+    assert root.post("/api/auth/admin-login", json={"username": "root", "password": PASSWORD}).status_code == 200
+
+    rows = root.get("/api/app-admin/events").get_json()
+    row = next(r for r in rows if r["id"] == ev["id"])
+    assert row["clan_name"] == fam["name"] and row["status"] == "matched" and row["people"] >= 3
+    assert "giver" not in str(rows) and "receiver" not in str(rows)        # never the draw
+    r = root.patch(f"/api/app-admin/events/{ev['id']}", json={"name": "Renamed", "event_date": future_date(9)})
+    assert r.status_code == 200 and r.get_json()["event"]["name"] == "Renamed"
+    assert root.patch(f"/api/app-admin/events/{ev['id']}", json={"name": " "}).status_code == 400
+    assert root.patch(f"/api/app-admin/events/{ev['id']}", json={"event_date": "soon"}).status_code == 400
+
+    people = root.get("/api/app-admin/users").get_json()
+    b = next(u for u in people if u["username"] == BOB_USER)
+    assert b["clans"] == [{"name": fam["name"], "role": "member"}]
+    r = root.patch(f"/api/app-admin/users/{b['id']}", json={"full_name": "Uncle Bob", "username": "unclebob",
+                                                            "phone": "5550103333", "email": "bob@example.com"})
+    assert r.status_code == 200 and r.get_json()["user"]["username"] == "unclebob"
+    assert root.patch(f"/api/app-admin/users/{b['id']}", json={"username": "uncle bob"}).status_code == 400
+    assert root.patch(f"/api/app-admin/users/{b['id']}", json={"username": ADMIN_USER}).status_code == 409
+    temp = root.post(f"/api/app-admin/users/{b['id']}/reset-password").get_json()["temp_password"]
+    assert bob.get("/api/auth/me").get_json()["authenticated"] is False     # signed out everywhere
+    assert app.test_client().post("/api/auth/login-password",
+                                  json={"username": "unclebob", "password": temp}).status_code == 200
+
+    assert root.patch(f"/api/app-admin/clans/{fam['id']}", json={"name": "New Name"}).get_json()["name"] == "New Name"
+    assert root.patch(f"/api/app-admin/clans/{fam['id']}", json={"name": ""}).status_code == 400
+    assert root.delete(f"/api/app-admin/events/{ev['id']}").status_code == 200
+    assert db.session.get(Event, ev["id"]) is None

@@ -165,7 +165,11 @@ const NAV = [
     { key: "manage-events", href: "/admin/events", label: "Manage Events" },
     { key: "announce", href: "/admin/announce", label: "Post Announcement" },
   ] },
-  { key: "app-admin", label: "All Clans", href: "/app-admin", appAdminOnly: true },
+  { key: "app-admin", label: "App Admin", href: "/app-admin", appAdminOnly: true, children: [
+    { key: "app-clans", href: "/app-admin", label: "All Clans" },
+    { key: "app-events", href: "/app-admin/events", label: "All Events" },
+    { key: "app-users", href: "/app-admin/users", label: "All Users" },
+  ] },
   { key: "settings", label: "Settings", href: "/settings" },
 ];
 
@@ -702,7 +706,7 @@ async function navigateOnce() {
   if (!ME || !ME.authenticated) { pageLogin(); return; }
   let path = location.hash.replace(/^#/, "") || "/";
   // An app admin who isn't in any clan only has All Clans (its password is changed there)
-  if (!FAMILY && ME.user.is_app_admin) path = "/app-admin";
+  if (!FAMILY && ME.user.is_app_admin && !path.startsWith("/app-admin")) path = "/app-admin";
   // Someone not in a clan yet: their profile and settings work as usual, the dashboard is
   // the "set up your profile, then join your clan" steps, and clan pages say to join first.
   if (!FAMILY && !ME.user.is_app_admin) {
@@ -2724,7 +2728,7 @@ route(/^\/app-admin$/, async () => {
     const mine = ME.families.some(f => f.id === c.id);
     return `
       <section class="card form-card">
-        <h2>${esc(c.name)}</h2>
+        <h2>${esc(c.name)} <button class="btn btn-quiet btn-row" data-rename-clan="${c.id}" data-name="${esc(c.name)}" style="margin-left:.4rem">Rename</button></h2>
         <p class="muted" style="margin-top:0">Created ${esc(created(c.created_at))} · Code ${esc(c.join_code)} · ${plural(c.members.length, "member", "members")} · ${plural(c.event_count, "event", "events")}</p>
         <p><strong>Clan admins:</strong> ${admins.length ? esc(admins.join(", ")) : "none"}</p>
         ${c.members.length
@@ -2770,6 +2774,12 @@ route(/^\/app-admin$/, async () => {
       msg.innerHTML = alertBox(r.phone_login ? "People can sign in with a texted code." : "Texted sign-in codes are off for everyone.", true);
     } catch (e) { phoneSwitch.checked = !phoneSwitch.checked; msg.innerHTML = alertBox(e.message); }
   };
+  $app.querySelectorAll("[data-rename-clan]").forEach(b => b.onclick = async () => {
+    const name = prompt("New name for this clan:", b.dataset.name);
+    if (name === null || name.trim() === b.dataset.name) return;
+    try { await api.patch(`/app-admin/clans/${b.dataset.renameClan}`, { name }); navigate(); }
+    catch (e) { showError(e); window.scrollTo(0, 0); }
+  });
   $app.querySelectorAll("[data-open-clan]").forEach(b => b.onclick = () => switchClan(b.dataset.openClan));
   $app.querySelectorAll("[data-del-clan]").forEach(b => b.onclick = async () => {
     if (!confirm(`Delete the clan "${b.dataset.name}"? This permanently erases it and everything in it (events, name draws, wishlists, messages, dishes, announcements, households). The people's accounts stay. It can't be undone.`)) return;
@@ -2800,6 +2810,126 @@ route(/^\/app-admin$/, async () => {
       } catch (e) { document.getElementById("pwMsg").innerHTML = alertBox(e.message); }
     };
   }
+});
+
+// All Events (app admin): every event in every clan - fix a name or date, or delete it.
+// Never anything about who drew whom.
+const APP_EVENT_STATUS = { open: "Names not drawn", matched: "Names drawn", completed: "Archived", draft: "Draft", cancelled: "Cancelled" };
+route(/^\/app-admin\/events$/, async () => {
+  if (!ME.user.is_app_admin) return go("/");
+  const events = await api.get("/app-admin/events");
+  const row = (e) => `
+    <tr data-ev="${e.id}">
+      <td data-label="Event"><input data-name maxlength="120" value="${esc(e.name)}"></td>
+      <td data-label="Clan">${esc(e.clan_name)}</td>
+      <td data-label="Date"><input data-date type="date" value="${esc(e.event_date)}"></td>
+      <td data-label="Status">${esc(APP_EVENT_STATUS[e.status] || e.status)} · ${e.people} ${e.people === 1 ? "person" : "people"}</td>
+      <td><span class="table-actions">
+        <button class="btn btn-primary btn-row" data-save disabled>Saved</button>
+        <button class="btn btn-quiet btn-row" data-del data-name="${esc(e.name)}" data-clan="${esc(e.clan_name)}">Delete</button>
+      </span></td>
+    </tr>`;
+  render("All Events", `
+    <div id="msg"></div>
+    <section class="card">
+      <p class="muted" style="margin-top:0">${events.length} ${events.length === 1 ? "event" : "events"} in all clans, newest first. Change a name or date, then Save. Everything else is changed by the clan admin on the event page.</p>
+      ${events.length ? `
+      <div class="table-wrap">
+        <table class="data">
+          <colgroup><col style="width:28%"><col style="width:20%"><col style="width:16%"><col style="width:18%"><col style="width:18%"></colgroup>
+          <thead><tr><th>Event</th><th>Clan</th><th>Date</th><th>Status</th><th></th></tr></thead>
+          <tbody>${events.map(row).join("")}</tbody>
+        </table>
+      </div>` : `<p class="muted">No events yet.</p>`}
+    </section>
+  `, { wide: true });
+  $app.querySelectorAll("tr[data-ev]").forEach(tr => {
+    const id = tr.dataset.ev;
+    const saveBtn = tr.querySelector("[data-save]");
+    const changed = () => { saveBtn.textContent = "Save"; saveBtn.disabled = false; saveBtn.classList.add("btn-unsaved"); };
+    tr.querySelectorAll("input").forEach(i => { i.addEventListener("input", changed); i.addEventListener("change", changed); });
+    saveBtn.onclick = async () => {
+      try {
+        await api.patch(`/app-admin/events/${id}`, {
+          name: tr.querySelector("[data-name]").value, event_date: tr.querySelector("[data-date]").value });
+        saveBtn.textContent = "Saved"; saveBtn.disabled = true; saveBtn.classList.remove("btn-unsaved");
+      } catch (e) { showError(e); window.scrollTo(0, 0); }
+    };
+    const del = tr.querySelector("[data-del]");
+    del.onclick = async () => {
+      if (!confirm(`Delete "${del.dataset.name}" (${del.dataset.clan})? This permanently erases it with its name draw, wishlists, messages, dishes and announcements. It can't be undone.`)) return;
+      try { await api.del(`/app-admin/events/${id}`); navigate(); }
+      catch (e) { showError(e); window.scrollTo(0, 0); }
+    };
+  });
+});
+
+// All Users (app admin): every account - edit name, username, phone, email; reset a
+// password; delete. Same rules as a clan admin's Members page.
+route(/^\/app-admin\/users$/, async () => {
+  if (!ME.user.is_app_admin) return go("/");
+  const users = await api.get("/app-admin/users");
+  const when = (iso) => iso ? new Date(iso + "Z").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "never";
+  const clansOf = (u) => u.is_app_admin ? "App admin" : u.clans.length
+    ? u.clans.map(c => esc(c.name) + (c.role === "admin" ? " (clan admin)" : "")).join(", ") : `<span class="muted">Not in any clan</span>`;
+  const row = (u) => `
+    <tr data-user="${u.id}">
+      <td data-label="Display Name"><input data-name maxlength="120" value="${esc(u.display_name)}"></td>
+      <td data-label="Username"><input data-username maxlength="60" value="${esc(u.username)}" autocapitalize="none" autocomplete="off" spellcheck="false"></td>
+      <td data-label="Phone"><input data-phone type="tel" maxlength="30" value="${esc(u.phone)}"></td>
+      <td data-label="Email"><input data-email type="email" maxlength="255" value="${esc(u.email)}"></td>
+      <td data-label="Clans">${clansOf(u)}<br><span class="muted" style="font-size:.75rem">Last sign-in: ${esc(when(u.last_login_at))}</span></td>
+      <td><span class="table-actions">
+        <button class="btn btn-primary btn-row" data-save disabled>Saved</button>
+        ${u.is_app_admin ? "" : `
+        <button class="btn btn-quiet btn-row" data-reset data-name="${esc(u.display_name || u.username)}">Reset Password</button>
+        <button class="btn btn-quiet btn-row" data-del data-name="${esc(u.display_name || u.username)}">Delete</button>`}
+      </span></td>
+    </tr>`;
+  render("All Users", `
+    <div id="msg"></div>
+    <section class="card">
+      <p class="muted" style="margin-top:0">${users.length} ${users.length === 1 ? "account" : "accounts"}. Change anything in a row, then Save. Phone numbers without a + are read as US numbers.</p>
+      <div class="table-wrap">
+        <table class="data">
+          <colgroup><col style="width:15%"><col style="width:13%"><col style="width:14%"><col style="width:17%"><col style="width:20%"><col style="width:21%"></colgroup>
+          <thead><tr><th>Display Name</th><th>Username</th><th>Phone</th><th>Email</th><th>Clans</th><th></th></tr></thead>
+          <tbody>${users.map(row).join("")}</tbody>
+        </table>
+      </div>
+    </section>
+  `, { wide: true });
+  $app.querySelectorAll("tr[data-user]").forEach(tr => {
+    const id = tr.dataset.user;
+    const saveBtn = tr.querySelector("[data-save]");
+    const changed = () => { saveBtn.textContent = "Save"; saveBtn.disabled = false; saveBtn.classList.add("btn-unsaved"); };
+    tr.querySelectorAll("input").forEach(i => { i.addEventListener("input", changed); i.addEventListener("change", changed); });
+    wireUsernameField(tr.querySelector("[data-username]"));
+    saveBtn.onclick = async () => {
+      const v = (sel) => tr.querySelector(sel).value;
+      try {
+        await api.patch(`/app-admin/users/${id}`, { full_name: v("[data-name]"), username: v("[data-username]"),
+                                                   phone: v("[data-phone]"), email: v("[data-email]") });
+        saveBtn.textContent = "Saved"; saveBtn.disabled = true; saveBtn.classList.remove("btn-unsaved");
+        document.getElementById("msg").innerHTML = "";
+      } catch (e) { showError(e); window.scrollTo(0, 0); }
+    };
+    const reset = tr.querySelector("[data-reset]");
+    if (reset) reset.onclick = async () => {
+      if (!confirm(`Give ${reset.dataset.name} a temporary password? They'll be signed out everywhere and asked to choose a new one when they sign in.`)) return;
+      try {
+        const r = await api.post(`/app-admin/users/${id}/reset-password`);
+        document.getElementById("msg").innerHTML = alertBox(`${reset.dataset.name}'s temporary password: ${r.temp_password}`, true);
+        window.scrollTo(0, 0);
+      } catch (e) { showError(e); window.scrollTo(0, 0); }
+    };
+    const del = tr.querySelector("[data-del]");
+    if (del) del.onclick = async () => {
+      if (!confirm(`Delete ${del.dataset.name}'s account? This permanently erases it from every clan they're in, with their wishlists, messages and dishes. It can't be undone.`)) return;
+      try { await api.del(`/app-admin/users/${id}`); navigate(); }
+      catch (e) { showError(e); window.scrollTo(0, 0); }
+    };
+  });
 });
 
 // ---------- admin ----------
