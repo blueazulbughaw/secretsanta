@@ -45,11 +45,12 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   (see Dashboard below); it just stops once both are set.
 - Display name: it is the name the clan sees ("Display Name" in every label; where people type
   or see their own it reads "Display Name (what your family calls you)"), separate from
-  the username. Sign-up asks for it (required, must differ from the username), and after that
-  only a clan admin can change it (their own included; members see it read-only on their
-  profile) - enforced for both `full_name` and `display_name` on PATCH /auth/me. The admin
-  renames people on the Members page. A profile shows Username, Display Name and Household
-  (ID cards show the household too).
+  the username. Sign-up asks for it (required, must differ from the username). After that
+  everyone can change their own on My Profile (changed at the user's request - it used to be
+  clan-admin only), still never equal to the username, for both `full_name` and
+  `display_name` on PATCH /auth/me; a clan admin can also rename people on the Members page.
+  My Profile's card greets "Hi, <username>!" (no separate Username row) and shows Display
+  Name and Household (ID cards show the household too).
 - Every endpoint must verify the user belongs to the resource's family (see middleware/auth.py helpers).
 - Wishlist privacy rule: owners NEVER see purchase status (who/when). Everyone else in
   the family can, and can toggle it — not just the assigned Secret Santa — via the event's My Clan page

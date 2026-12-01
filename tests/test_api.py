@@ -736,12 +736,13 @@ def test_attendees_visible_to_the_people_joining_without_private_contact_info(ap
     assert outsider.get(f"/api/events/{ev['id']}/attendees").status_code == 403
 
 
-def test_only_clan_admin_can_change_names(app, users):
+def test_members_and_clan_admins_can_change_names(app, users):
     admin, bob = users[ADMIN_USER], users[BOB_USER]
     fam = users["_family"]
     r = bob.patch("/api/auth/me", json={"full_name": "Robert"})
-    assert r.status_code == 403
-    assert bob.get("/api/auth/me").get_json()["user"]["full_name"] == "Bob"
+    assert r.status_code == 200
+    assert bob.get("/api/auth/me").get_json()["user"]["full_name"] == "Robert"
+    bob.patch("/api/auth/me", json={"full_name": "Bob"})
     # sending the unchanged name, or only other profile fields, is fine
     assert bob.patch("/api/auth/me", json={"full_name": "Bob", "likes": "Tea"}).status_code == 200
     # the admin can rename themselves and any member
@@ -1266,15 +1267,16 @@ def test_gift_idea_notification_names_the_giftee(users):
     assert title.startswith("Your giftee ") and title.endswith(" added a gift idea") and "Bob" not in title
 
 
-def test_display_name_is_admin_only_however_it_is_sent(users):
+def test_anyone_can_change_their_own_display_name(users):
     admin, bob = users[ADMIN_USER], users[BOB_USER]
     fam = users["_family"]
-    # a member can't change it through either field
-    assert bob.patch("/api/auth/me", json={"display_name": "Bobby"}).status_code == 403
-    assert bob.patch("/api/auth/me", json={"full_name": "Bobby"}).status_code == 403
-    assert bob.get("/api/auth/me").get_json()["user"]["display_name"] == "Bob"
-    # sending the current value back (the profile form does) is harmless
+    # a member can change their own, through either field, but not to their username
+    r = bob.patch("/api/auth/me", json={"full_name": "Uncle Bob"})
+    assert r.status_code == 200 and r.get_json()["user"]["display_name"] == "Uncle Bob"
+    r = bob.patch("/api/auth/me", json={"full_name": BOB_USER})
+    assert r.status_code == 400 and "different from your username" in r.get_json()["error"]
     assert bob.patch("/api/auth/me", json={"display_name": "", "likes": "Tea"}).status_code == 200
+    bob.patch("/api/auth/me", json={"full_name": "Bob"})
 
     # an admin can, but not to the username
     r = admin.patch("/api/auth/me", json={"full_name": "Ana Cruz"})

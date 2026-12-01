@@ -228,13 +228,9 @@ PROFILE_FIELDS = {"about_me": (1000, "About me"), "likes": (1000, "Likes"),
 
 
 def _display_name_error(new_name):
-    """Only a clan admin can change a display name (their own included; the one
-    exception is a brand-new account with no name yet), and it has to differ from
-    the username. Returns the response to send, or None."""
-    is_admin = g.user.is_app_admin or FamilyMember.query.filter_by(
-        user_id=g.user.id, role="admin").first() is not None
-    if g.user.full_name and not is_admin:
-        return jsonify({"error": "Only your clan admin can change your display name."}), 403
+    """Anyone can change their own display name (My Profile); a clan admin can also rename
+    people on the Members page. It has to differ from the username. Returns the response
+    to send, or None."""
     if new_name and new_name == g.user.username:
         return jsonify({"error": "Your display name should be different from your username."}), 400
     return None

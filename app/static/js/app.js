@@ -1187,7 +1187,7 @@ function pageRegister(username) {
     <p class="muted center">Username: <strong>${esc(username)}</strong></p>
     <label for="regName">Display Name <span class="muted">(what your family calls you)</span></label>
     <input id="regName" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
-    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username, and only your clan admin can change it later.</p>
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username. You can change it later on My Profile.</p>
     ${passwordFieldHTML("regPassword", "Create Password", { confirm: true })}
     ${joining ? "" : `
     <label for="regClan">Clan Name</label>
@@ -1346,7 +1346,7 @@ async function pageSecuritySetup(forced, which = "profile") {
   const showSettings = forced || which === "settings";
   // A brand-new account has to set a password first, so that card leads (and
   // holds the primary button); otherwise the profile leads.
-  const canEditName = !ME.user.full_name || FAMILY?.role === "admin" || ME.user.is_app_admin;
+  const canEditName = true;   // everyone can change their own display name
   // The field shows/edits just the national number (the country <select> already shows
   // the dial code - no need to repeat it inside the text too); these are what it starts
   // at, so Save can tell whether either one actually changed.
