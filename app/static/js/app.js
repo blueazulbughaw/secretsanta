@@ -1357,7 +1357,7 @@ async function pageSecuritySetup(forced, which = "profile") {
     households.map(h => `<option value="${h.id}" ${h.id === FAMILY?.household_id ? "selected" : ""}>${esc(h.name)}</option>`).join("");
   const profileCard = `
     <section class="card form-card">
-      <h2>My profile</h2>
+      <h2>Hi, ${esc(ME.user.username)}!</h2>
       <p class="muted">The people in your events see this, so they know what to get you.</p>
       <div class="profile-photo-row">
         <div id="avatarPreview"></div>
@@ -1370,8 +1370,6 @@ async function pageSecuritySetup(forced, which = "profile") {
       </div>
       <div id="photoMsg"></div>
 
-      <label>Username</label>
-      <p style="margin:0">${esc(ME.user.username)}</p>
       ${canEditName ? `
       <label for="displayName">Display Name <span class="muted">(what your family calls you)</span></label>
       <input id="displayName" maxlength="120" value="${esc(ME.user.full_name)}">` : `
