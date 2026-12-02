@@ -222,7 +222,7 @@ def purge_event(ev):
     """Deletes an event and everything scoped to it (not yet committed). Returns its gift
     photos' paths, to remove from disk once the commit has gone through. Also used when the
     app admin deletes a whole clan (api/app_admin.py)."""
-    photos = [i.photo_path for i in WishlistItem.query.filter_by(event_id=ev.id).all()]
+    photos = [p for i in WishlistItem.query.filter_by(event_id=ev.id).all() for p in i.photo_paths()]
     for model in (Message, Assignment, WishlistItem, EventParticipant, Announcement, EventDish,
                   Notification, GiftCardAttempt):
         model.query.filter_by(event_id=ev.id).delete()

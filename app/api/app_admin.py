@@ -122,7 +122,7 @@ def delete_user(user_id):
     Event.query.filter_by(game_master_id=user.id).update({"game_master_id": None})
     WishlistItem.query.filter_by(purchased_by=user.id).update({"purchased_by": None})
 
-    photos = [i.photo_path for i in WishlistItem.query.filter_by(user_id=user.id).all()]
+    photos = [p for i in WishlistItem.query.filter_by(user_id=user.id).all() for p in i.photo_paths()]
     photos.append(user.photo_path)
     Message.query.filter((Message.sender_id == user.id) | (Message.recipient_id == user.id)).delete()
     Assignment.query.filter((Assignment.giver_id == user.id)

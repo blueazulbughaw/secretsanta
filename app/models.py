@@ -300,8 +300,10 @@ class WishlistItem(db.Model):
     description = db.Column(db.Text)
     link_url = db.Column(db.String(500))
     price_estimate = db.Column(db.Numeric(10, 2))
-    # A bundle: one gift made of a few things, as JSON [{"name": ..., "price": "5.00"|null}].
-    # price_estimate is then the sum of the parts' prices.
+    # A bundle: the other things bundled up with this one into ONE gift, as JSON
+    # [{"name", "description", "link_url", "price": "5.00"|null, "photo_path"}] - each with
+    # the same fields as the gift itself. price_estimate is the gift's own price; the
+    # bundle's total is that plus the parts' prices (to_dict's total_price).
     bundle_parts = db.Column(db.Text)
     priority = db.Column(db.SmallInteger, nullable=False, default=3)
     photo_path = db.Column(db.String(255))
@@ -310,22 +312,38 @@ class WishlistItem(db.Model):
     purchased_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
-    def bundle(self):
+    def raw_parts(self):
         if not self.bundle_parts:
             return []
         try:
             parts = json.loads(self.bundle_parts)
         except ValueError:
             return []
-        return [{"name": p.get("name", ""), "price": float(p["price"]) if p.get("price") is not None else None}
-                for p in parts if isinstance(p, dict)]
+        return [p for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
+
+    def photo_paths(self):
+        """Every photo file this gift owns (its own and its bundled things')."""
+        return [p for p in [self.photo_path] + [x.get("photo_path") for x in self.raw_parts()] if p]
+
+    def bundle(self):
+        return [{"name": p.get("name", ""), "description": p.get("description"),
+                 "link_url": p.get("link_url"),
+                 "price": float(p["price"]) if p.get("price") is not None else None,
+                 "photo_url": f"/static/{p['photo_path']}" if p.get("photo_path") else None}
+                for p in self.raw_parts()]
+
+    def total_price(self):
+        """The gift's own price plus its bundled things' prices; None when none has one."""
+        prices = ([self.price_estimate] if self.price_estimate is not None else []) + \
+                 [Decimal(str(p["price"])) for p in self.raw_parts() if p.get("price") is not None]
+        return sum(prices) if prices else None
 
     def to_dict(self, include_purchase=False):
         d = {
             "id": self.id, "event_id": self.event_id, "user_id": self.user_id,
             "item_name": self.item_name, "description": self.description,
             "link_url": self.link_url,
-            "price_estimate": float(self.price_estimate) if self.price_estimate else None,
+            "price_estimate": float(self.price_estimate) if self.price_estimate is not None else None,
             "priority": self.priority,
             "photo_url": f"/static/{self.photo_path}" if self.photo_path else None,
             "bundle": self.bundle(),
@@ -333,9 +351,11 @@ class WishlistItem(db.Model):
         ev = db.session.get(Event, self.event_id)
         if ev:
             d["currency"] = ev.budget_currency or "USD"
-            if self.price_estimate is not None:
+            total = self.total_price()
+            if total is not None:
                 rate = Decimal(str(ev.sales_tax_rate if ev.sales_tax_rate is not None else 7.25))
-                d["price_with_tax"] = float((self.price_estimate * (1 + rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                d["total_price"] = float(total)
+                d["price_with_tax"] = float((total * (1 + rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         if include_purchase:  # never for the wishlist owner
             d["is_purchased"] = self.is_purchased
         return d

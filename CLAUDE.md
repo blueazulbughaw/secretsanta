@@ -303,14 +303,19 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   long-presses a card on My Wishlist and drags it (`enableLongPressReorder`, saved with
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...
   New gifts go to the bottom. The gift form is "What is it?" (always required - a photo
-  alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", then
-  price: either "Price" or, with "This gift is a bundle of a few things" ticked, rows of
-  thing + price (2-10, `wishlists.bundle_parts` JSON; price_estimate = their sum; it is ONE
-  gift and is bought as a whole), then an optional photo picker. Under the price the form
-  shows "Total with tax" (event's `sales_tax_rate`, default 7.25 = California statewide, set
+  alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", "Estimated
+  price" (every gift), then an optional photo picker. "+ Bundle Up Another Thing" (no
+  checkbox - changed at the user's request) adds another boxed thing with the SAME fields
+  (What is it?, Notes, Web link, Estimated price, Photo; Remove link), up to 10 things in
+  all: stored in `wishlists.bundle_parts` JSON (name, description, link_url, price,
+  photo_path; a thing's photo is uploaded as `part_photo_<n>`, kept with `keep_photo`, which
+  may only name that gift's own bundle photos). price_estimate stays the gift's own price;
+  `total_price` = it + the bundled things'. It is ONE gift, bought as a whole; the card
+  shows the bundled things under "Bundled with". Under the prices the form shows the
+  estimated price with tax (event's `sales_tax_rate`, default 7.25 = California statewide, set
   by the clan admin beside Gift amount on the event form) and a yellow reminder when that
   total is over the event's gift amount or under half of it - a reminder only, never
-  blocks saving. Cards show "$20.00 · $21.45 with tax" (`price_with_tax`, rounded half-up
+  blocks saving. Cards show "About $20.00 · $21.45 with tax" (`price_with_tax` of the total, rounded half-up
   in both server and app.js) and a bundle's contents.
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
   editable after the draw) and a "Dishes to bring" card. Dish sign-up is open from the

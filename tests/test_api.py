@@ -600,8 +600,9 @@ def test_a_giftees_list_holds_still_once_their_secret_santa_buys(app, users):
     assert bob.patch(f"/api/wishlists/{c['id']}", json={"item_name": "Cap"}).status_code == 200
 
 
-def test_gift_price_with_tax_and_bundles(app, users):
+def test_gift_price_with_tax_and_bundles(app, users, tmp_path):
     import json
+    app.static_folder = str(tmp_path)  # keep test uploads out of the real static dir
     fam = users["_family"]
     admin, bob, cara = users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
     ev = admin.post(f"/api/families/{fam['id']}/events",
@@ -612,42 +613,69 @@ def test_gift_price_with_tax_and_bundles(app, users):
     mine = bob.get(f"{url}/mine").get_json()
     assert (mine["budget_amount"], mine["sales_tax_rate"], mine["currency"]) == (50, 7.25, "USD")
 
-    # a plain gift with a price shows its total with tax
+    # every gift can have an estimated price; the total with tax comes with it
     lamp = bob.post(url, json={"item_name": "Lamp", "price_estimate": "20"}).get_json()["item"]
-    assert (lamp["price_estimate"], lamp["price_with_tax"], lamp["bundle"]) == (20, 21.45, [])
+    assert (lamp["price_estimate"], lamp["total_price"], lamp["price_with_tax"], lamp["bundle"]) == (20, 20, 21.45, [])
+    plain = bob.post(url, json={"item_name": "Book"}).get_json()["item"]
+    assert "price_with_tax" not in plain                       # no price typed, no total
 
-    # a bundle: one gift made of a few things; its price is their total (multipart sends JSON text)
-    parts = [{"name": "Popcorn", "price": "5"}, {"name": "Blanket", "price": "25.50"}, {"name": "Candy", "price": ""}]
-    r = bob.post(url, data={"item_name": "Movie night", "bundle": json.dumps(parts)},
-                 content_type="multipart/form-data")
-    assert r.status_code == 201
-    b = r.get_json()["item"]
-    assert b["price_estimate"] == 30.5 and b["price_with_tax"] == 32.71
-    assert b["bundle"] == [{"name": "Popcorn", "price": 5.0}, {"name": "Blanket", "price": 25.5},
-                           {"name": "Candy", "price": None}]
-    # others see it the same way
+    # a bundle: the gift plus other things, each with the same fields (and its own photo)
+    parts = [{"item_name": "Blanket", "description": "Grey, fleece", "link_url": "example.com/blanket",
+              "price_estimate": "25.50"},
+             {"item_name": "Candy", "price_estimate": ""},
+             {"item_name": "", "description": "", "link_url": "", "price_estimate": ""}]   # left empty
+    r = bob.post(url, data={"item_name": "Popcorn", "price_estimate": "5", "bundle": json.dumps(parts),
+                            "part_photo_0": make_image("b.png")}, content_type="multipart/form-data")
+    assert r.status_code == 201, r.get_json()
+    g = r.get_json()["item"]
+    assert (g["price_estimate"], g["total_price"], g["price_with_tax"]) == (5, 30.5, 32.71)
+    blanket, candy = g["bundle"]
+    assert (blanket["name"], blanket["description"], blanket["link_url"], blanket["price"]) == \
+        ("Blanket", "Grey, fleece", "https://example.com/blanket", 25.5)
+    assert blanket["photo_url"] and candy["photo_url"] is None and candy["price"] is None
+    blanket_file = tmp_path / blanket["photo_url"].removeprefix("/static/")
+    assert blanket_file.exists()
+    # others see the whole bundle
     seen = {i["item_name"]: i for w in cara.get(f"{url}/clan").get_json() for i in w["items"]}
-    assert seen["Movie night"]["bundle"][1]["name"] == "Blanket"
+    assert [t["name"] for t in seen["Popcorn"]["bundle"]] == ["Blanket", "Candy"]
 
-    # turning it back into a single gift
-    r = bob.patch(f"/api/wishlists/{b['id']}", json={"bundle": "", "price_estimate": "12"})
-    assert r.get_json()["item"]["bundle"] == [] and r.get_json()["item"]["price_estimate"] == 12
+    # editing: keep the blanket's photo, drop the candy, add socks
+    keep = [{"item_name": "Blanket", "price_estimate": "25.50", "keep_photo": blanket["photo_url"]},
+            {"item_name": "Socks", "price_estimate": "4"}]
+    g = bob.patch(f"/api/wishlists/{g['id']}", json={"bundle": keep}).get_json()["item"]
+    assert [t["name"] for t in g["bundle"]] == ["Blanket", "Socks"] and g["total_price"] == 34.5
+    assert g["bundle"][0]["photo_url"] == blanket["photo_url"] and blanket_file.exists()
+    # keep_photo can't point at somebody else's file
+    g2 = bob.patch(f"/api/wishlists/{g['id']}", json={"bundle": [
+        {"item_name": "Blanket", "keep_photo": "/static/uploads/wishlist/not-mine.png"}]}).get_json()["item"]
+    assert g2["bundle"][0]["photo_url"] is None
+    assert not blanket_file.exists()                          # dropped photo is cleaned up
+    # back to a single gift
+    g3 = bob.patch(f"/api/wishlists/{g['id']}", json={"bundle": ""}).get_json()["item"]
+    assert g3["bundle"] == [] and g3["total_price"] == 5
 
     # bad bundles are refused in plain words
-    for bad, words in (([{"name": "Only one", "price": "3"}], "at least two"),
-                       ([{"name": "", "price": "3"}, {"name": "Mug", "price": "4"}], "what each thing"),
-                       ([{"name": f"t{i}"} for i in range(11)], "up to 10"),
-                       ("not json", "went wrong"), ({"name": "x"}, "went wrong"),
-                       ([{"name": "a", "price": "abc"}, {"name": "b"}], "as a number")):
+    for bad, words in (([{"item_name": "", "price_estimate": "3"}], "what each bundled thing"),
+                       ([{"item_name": f"t{i}"} for i in range(10)], "up to 10"),
+                       ("not json", "went wrong"), ({"item_name": "x"}, "went wrong"),
+                       ([{"item_name": "a", "price_estimate": "abc"}], "as a number"),
+                       ([{"item_name": "a", "link_url": "javascript:alert(1)"}], "link")):
         r = bob.post(url, json={"item_name": "Bad", "bundle": bad})
-        assert r.status_code == 400 and words in r.get_json()["error"], (bad, r.get_json())
+        assert r.status_code == 400 and words in r.get_json()["error"].lower(), (bad, r.get_json())
 
-    # a gift card hidden inside a bundle is still a gift card
+    # a gift card hidden in a bundled thing is still a gift card
     admin.patch(f"/api/families/{fam['id']}", json={"allow_gift_cards": False})
-    r = bob.post(url, json={"item_name": "Treats", "bundle": [{"name": "Socks"}, {"name": "Starbucks gift card"}]})
+    r = bob.post(url, json={"item_name": "Treats", "bundle": [{"item_name": "Socks", "description": "plus a gift card"}]})
     assert r.status_code == 400 and r.get_json().get("gift_card")
 
-    # the clan admin sets their city's rate; 0 turns tax off; nonsense is refused
+    # deleting a bundle removes its things' photos too
+    g = bob.post(url, data={"item_name": "Set", "bundle": json.dumps([{"item_name": "Mug"}]),
+                            "part_photo_0": make_image("m.png")}, content_type="multipart/form-data").get_json()["item"]
+    mug_file = tmp_path / g["bundle"][0]["photo_url"].removeprefix("/static/")
+    assert mug_file.exists() and bob.delete(f"/api/wishlists/{g['id']}").status_code == 200
+    assert not mug_file.exists()
+
+    # the clan admin sets their city's rate; blank turns tax off; nonsense is refused
     assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "9.5"}).status_code == 200
     assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 21.9
     assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "25"}).status_code == 400

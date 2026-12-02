@@ -30,42 +30,70 @@ def _item_name(data):
     return name
 
 
-BUNDLE_MAX_PARTS, BUNDLE_PART_MAX = 10, 120
+BUNDLE_MAX_EXTRA = 9   # the gift itself + up to 9 more things = 10 in a bundle
+BAD_BUNDLE = "Something went wrong with the bundle. Please try again."
 
 
-def _bundle(data):
-    """A bundle's parts from the form (`bundle`: a JSON list of {name, price}, as text in a
-    multipart form). Returns (parts, total) - parts [] when it's not a bundle, total the sum
-    of the prices given (None if none were)."""
+def _bundle(data, keepable=()):
+    """The other things bundled up with this gift (`bundle`: a JSON list of {item_name,
+    description, link_url, price_estimate, keep_photo}, as text in a multipart form; a
+    thing's new photo comes as the file `part_photo_<n>`). `keep_photo` may only name a
+    photo this gift's bundle already has (`keepable`). Returns the parts, each with a
+    pending `_file`, or [] when it isn't a bundle. Nothing is saved yet."""
     raw = data.get("bundle")
     if raw is None or raw == "" or raw == []:
-        return [], None
+        return []
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except ValueError:
-            raise InputError("Something went wrong with the bundle. Please try again.")
+            raise InputError(BAD_BUNDLE)
     if not isinstance(raw, list):
-        raise InputError("Something went wrong with the bundle. Please try again.")
+        raise InputError(BAD_BUNDLE)
     parts = []
-    for p in raw:
+    for n, p in enumerate(raw):
         if not isinstance(p, dict):
-            raise InputError("Something went wrong with the bundle. Please try again.")
-        name = clean_text(p.get("name"), BUNDLE_PART_MAX, "A thing in the bundle")
-        price = parse_amount(p.get("price"), "price")
-        if not name and price is None:
-            continue  # an empty row
+            raise InputError(BAD_BUNDLE)
+        name = clean_text(p.get("item_name"), ITEM_NAME_MAX, "A bundled thing's name")
+        description = clean_text(p.get("description"), DESCRIPTION_MAX, "The notes", multiline=True)
+        link_url = normalize_link_url(p.get("link_url")) or None
+        price = parse_amount(p.get("price_estimate"), "price")
+        f = request.files.get(f"part_photo_{n}")
+        f = f if f and f.filename else None
+        keep = p.get("keep_photo")
+        keep = keep.removeprefix("/static/") if isinstance(keep, str) else None
+        keep = keep if keep in keepable else None
+        if not (name or description or link_url or price is not None or f or keep):
+            continue  # left empty
         if not name:
-            raise InputError("Please type what each thing in the bundle is.")
-        parts.append({"name": name, "price": str(price) if price is not None else None})
-    if not parts:
-        return [], None
-    if len(parts) < 2:
-        raise InputError("A bundle needs at least two things. For just one, untick \"bundle\".")
-    if len(parts) > BUNDLE_MAX_PARTS:
-        raise InputError(f"A bundle can have up to {BUNDLE_MAX_PARTS} things.")
-    prices = [Decimal(p["price"]) for p in parts if p["price"] is not None]
-    return parts, (sum(prices) if prices else None)
+            raise InputError("Please type what each bundled thing is.")
+        parts.append({"name": name, "description": description or None, "link_url": link_url,
+                      "price": str(price) if price is not None else None,
+                      "photo_path": keep, "_file": f})
+    if len(parts) > BUNDLE_MAX_EXTRA:
+        raise InputError(f"A bundle can have up to {BUNDLE_MAX_EXTRA + 1} things.")
+    return parts
+
+
+def _bundle_words(parts):
+    return [w for p in parts for w in (p["name"], p.get("description"), p.get("link_url"))]
+
+
+def _save_bundle_photos(parts):
+    """Stores the bundled things' new photos. Returns the JSON to keep, or raises
+    ValueError (after removing what it already saved)."""
+    saved = []
+    try:
+        for p in parts:
+            f = p.pop("_file", None)
+            if f:
+                p["photo_path"] = save_photo(f, "wishlist")
+                saved.append(p["photo_path"])
+    except ValueError:
+        for path in saved:
+            remove_photo(path)
+        raise
+    return json.dumps(parts) if parts else None
 
 
 def _uploaded_photo():
@@ -202,18 +230,20 @@ def add_item(event_id):
     name = _item_name(data)
     description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description", multiline=True)
     link_url = normalize_link_url(data.get("link_url")) or None
-    parts, bundle_total = _bundle(data)
-    price = bundle_total if parts else parse_amount(data.get("price_estimate"), "price")
-    refused = _refuse_gift_card(ev, [name, description, link_url] + [p["name"] for p in parts])
+    price = parse_amount(data.get("price_estimate"), "price")
+    parts = _bundle(data)
+    refused = _refuse_gift_card(ev, [name, description, link_url] + _bundle_words(parts))
     if refused:
         return refused
 
     photo_path = None
-    if photo:
-        try:
+    try:
+        if photo:
             photo_path = save_photo(photo, "wishlist")
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+        bundle_json = _save_bundle_photos(parts)
+    except ValueError as e:
+        remove_photo(photo_path)
+        return jsonify({"error": str(e)}), 400
 
     # New gifts go to the bottom of the list; the owner reorders by dragging, and
     # the order is the priority everyone sees.
@@ -224,7 +254,7 @@ def add_item(event_id):
         description=description or None,
         link_url=link_url,
         price_estimate=price,
-        bundle_parts=json.dumps(parts) if parts else None,
+        bundle_parts=bundle_json,
         priority=last + 1,
         photo_path=photo_path,
     )
@@ -312,23 +342,31 @@ def edit_item(item_id):
                                  multiline=True) or None
     link_url = normalize_link_url(data.get("link_url")) or None if "link_url" in data else item.link_url
     price = parse_amount(data.get("price_estimate"), "price") if "price_estimate" in data else item.price_estimate
-    bundle_json = item.bundle_parts
-    if "bundle" in data:
-        parts, bundle_total = _bundle(data)
-        bundle_json = json.dumps(parts) if parts else None
-        if parts:
-            price = bundle_total
-    parts_names = [p["name"] for p in json.loads(bundle_json)] if bundle_json else []
-    refused = _refuse_gift_card(ev, [name, description, link_url] + parts_names)
+    old_parts = item.raw_parts()
+    old_part_photos = {p.get("photo_path") for p in old_parts if p.get("photo_path")}
+    parts = _bundle(data, keepable=old_part_photos) if "bundle" in data else None
+    words = _bundle_words(parts) if parts is not None else _bundle_words(
+        [{"name": p.get("name"), "description": p.get("description"), "link_url": p.get("link_url")} for p in old_parts])
+    refused = _refuse_gift_card(ev, [name, description, link_url] + words)
     if refused:
         return refused
-    old_photo = None
-    if photo:
-        try:
+    old_photos = []
+    new_photo = None
+    bundle_json = item.bundle_parts
+    try:
+        if photo:
             new_photo = save_photo(photo, "wishlist")
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
-        old_photo, item.photo_path = item.photo_path, new_photo
+        if parts is not None:
+            bundle_json = _save_bundle_photos(parts)
+    except ValueError as e:
+        remove_photo(new_photo)
+        return jsonify({"error": str(e)}), 400
+    if new_photo:
+        old_photos.append(item.photo_path)
+        item.photo_path = new_photo
+    if parts is not None:  # bundled things' photos that were replaced or removed
+        kept = {p.get("photo_path") for p in parts}
+        old_photos += [x for x in old_part_photos if x not in kept]
     before = item.item_name
     changed = (name, description, link_url, price, bundle_json) != (
         item.item_name, item.description, item.link_url, item.price_estimate, item.bundle_parts) or photo
@@ -339,7 +377,8 @@ def edit_item(item_id):
         _tell_buyer(item, ev, f"changed a gift you bought: \"{before}\"",
                     f"It now says: \"{name}\"" + (f" - {description}" if description else "")
                     + ". Take a look in case you need to change what you got.")
-    remove_photo(old_photo)  # replaced - drop the old file so uploads don't pile up
+    for old in old_photos:  # replaced or removed - drop the files so uploads don't pile up
+        remove_photo(old)
     return jsonify({"ok": True, "item": item.to_dict()})
 
 
@@ -358,10 +397,11 @@ def delete_item(item_id):
         return jsonify({"error": frozen}), 403
     _tell_buyer(item, ev, f"removed a gift you bought: \"{item.item_name}\"",
                 "It's no longer on their wishlist. You may want to check with the family.")
-    photo = item.photo_path
+    photos = item.photo_paths()
     db.session.delete(item)
     db.session.commit()
-    remove_photo(photo)
+    for photo in photos:
+        remove_photo(photo)
     return jsonify({"ok": True})
 
 
