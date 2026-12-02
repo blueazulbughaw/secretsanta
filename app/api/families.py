@@ -6,7 +6,7 @@ import io
 from flask import Blueprint, Response, request, jsonify, g, current_app
 
 from ..extensions import db
-from ..models import Family, FamilyMember, Household, User, Event, EventParticipant, JoinRequest
+from ..models import Family, FamilyMember, Household, User, Event, EventParticipant, JoinRequest, EventDish
 from ..middleware.auth import require_auth, require_family_member, require_family_admin
 from ..services import otp_service
 from ..services.notification_service import notify, notify_many
@@ -434,6 +434,7 @@ def remove_member(family_id, membership_id):
                                  "before removing them."}), 400
     for p in joining:  # events that haven't drawn names yet: just take them off the list
         p.is_participating = False
+        EventDish.query.filter_by(event_id=p.event_id, user_id=mem.user_id).delete()
         ev = Event.query.get(p.event_id)
         if ev.game_master_id == mem.user_id:
             ev.game_master_id = None

@@ -32,8 +32,8 @@ def _my_signup_error(ev):
     archived = archived_error(ev)
     if archived:
         return archived
-    if ev.status != "matched":
-        return jsonify({"error": "Dish sign-up opens once names are drawn."}), 400
+    if ev.status not in ("open", "matched"):  # open before and after the draw; archived is above
+        return jsonify({"error": "Dish sign-up is closed for this event."}), 400
     return None
 
 

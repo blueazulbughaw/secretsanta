@@ -278,8 +278,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", then an
   optional photo picker.
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
-  editable after the draw) and a "Dishes to bring" card. Dish sign-up opens only once names
-  are drawn (status matched) and closes when the event is done; each attendee has ONE entry
+  editable after the draw) and a "Dishes to bring" card. Dish sign-up is open from the
+  start, before and after the draw (changed at the user's request), and closes when the event
+  is archived; someone taken off the event loses their entry; each attendee has ONE entry
   holding up to 10 dishes, which they can edit or remove (PUT/DELETE /events/:id/dishes/mine).
 - Profile: photo, about me, likes, favorite colors, "what not to give me" live on
   `users` (PATCH /auth/me + /auth/me/photo) and are shown to the clan as an ID-style

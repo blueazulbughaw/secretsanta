@@ -1908,20 +1908,18 @@ route(/^\/$/, async () => {
   });
 });
 
-// Dish sign-up card on the event page. It opens once names are drawn; each person
+// Dish sign-up card on the event page. Open until the event is archived; each person
 // has ONE entry that can hold several dishes, which they can edit or remove.
 const MAX_DISHES = 10;
 function mountDishes(el, ev, initial) {
   let entries = initial;
-  const canEdit = ev.i_am_participating && ev.status === "matched";
+  const canEdit = ev.i_am_participating && (ev.status === "open" || ev.status === "matched");
   const mineEntry = () => entries.find(e => e.user.id === ME.user.id);
   const msg = (html) => { el.querySelector("#dishMsg").innerHTML = html; };
 
   function view() {
     let body;
-    if (ev.status === "open") {
-      body = `<p class="muted" style="margin:0">Dish sign-up opens once names are drawn.</p>`;
-    } else {
+    {
       const list = entries.length ? `<ul class="dish-list">${entries.map(e => `
         <li class="dish-entry">
           <a class="person-link" href="#/events/${ev.id}/clan/${e.user.id}">${avatarHtml(e.user, "avatar-sm")}<span>${esc(e.user.display_name)}${e.user.id === ME.user.id ? ` <span class="muted">(you)</span>` : ""}</span></a>

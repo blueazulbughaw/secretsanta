@@ -308,6 +308,7 @@ def set_participants(event_id):
     for uid, p in existing.items():
         if uid not in user_ids:
             p.is_participating = False
+            EventDish.query.filter_by(event_id=ev.id, user_id=uid).delete()  # not coming, not bringing
     if ev.game_master_id and ev.game_master_id not in user_ids:
         ev.game_master_id = None  # the game master must be someone who's joining
     db.session.commit()
@@ -329,6 +330,7 @@ def opt_out(event_id):
     if p:
         p.is_participating = False
         p.opted_out_at = datetime.utcnow()
+        EventDish.query.filter_by(event_id=ev.id, user_id=g.user.id).delete()
         if ev.game_master_id == g.user.id:
             ev.game_master_id = None
         db.session.commit()

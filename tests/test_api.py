@@ -989,14 +989,18 @@ def test_description_keeps_line_breaks(users):
     assert item["description"] == text
 
 
-def test_dish_signup_opens_after_the_draw_one_entry_many_dishes(app, users):
+def test_dish_signup_is_open_before_and_after_the_draw_one_entry_many_dishes(app, users):
     fam, admin, bob, cara = users["_family"], users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
     open_ev = admin.post(f"/api/families/{fam['id']}/events",
                          json={"name": "Later", "event_date": future_date(60)}).get_json()["event"]
     members = admin.get(f"/api/families/{fam['id']}/members").get_json()
     admin.put(f"/api/events/{open_ev['id']}/participants", json={"user_ids": [m["user"]["id"] for m in members]})
     r = bob.put(f"/api/events/{open_ev['id']}/dishes/mine", json={"dishes": ["Pancit"]})
-    assert r.status_code == 400 and "opens once names are drawn" in r.get_json()["error"]
+    assert r.status_code == 200 and r.get_json()[0]["dishes"][0]["name"] == "Pancit"
+    # taken off the event before the draw: their dishes go with them
+    admin.put(f"/api/events/{open_ev['id']}/participants",
+              json={"user_ids": [m["user"]["id"] for m in members if m["user"]["id"] != r.get_json()[0]["user"]["id"]]})
+    assert admin.get(f"/api/events/{open_ev['id']}/dishes").get_json() == []
 
     ev = _drawn_event(users)
     url = f"/api/events/{ev['id']}/dishes"
