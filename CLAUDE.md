@@ -303,8 +303,15 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   long-presses a card on My Wishlist and drags it (`enableLongPressReorder`, saved with
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...
   New gifts go to the bottom. The gift form is "What is it?" (always required - a photo
-  alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", then an
-  optional photo picker.
+  alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", then
+  price: either "Price" or, with "This gift is a bundle of a few things" ticked, rows of
+  thing + price (2-10, `wishlists.bundle_parts` JSON; price_estimate = their sum; it is ONE
+  gift and is bought as a whole), then an optional photo picker. Under the price the form
+  shows "Total with tax" (event's `sales_tax_rate`, default 7.25 = California statewide, set
+  by the clan admin beside Gift amount on the event form) and a yellow reminder when that
+  total is over the event's gift amount or under half of it - a reminder only, never
+  blocks saving. Cards show "$20.00 · $21.45 with tax" (`price_with_tax`, rounded half-up
+  in both server and app.js) and a bundle's contents.
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
   editable after the draw) and a "Dishes to bring" card. Dish sign-up is open from the
   start, before and after the draw (changed at the user's request), and closes when the event

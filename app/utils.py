@@ -245,3 +245,19 @@ def json_body() -> dict:
     if not isinstance(data, dict):
         raise InputError("Something was wrong with that request. Please refresh and try again.")
     return data
+
+
+def parse_tax_rate(raw):
+    """A sales tax percentage, 0-20 (blank = 0), with up to three decimals (9.875)."""
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        return Decimal("0")
+    bad = InputError("Please enter the sales tax as a percent, like 7.25.")
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+        raise bad
+    try:
+        rate = Decimal(str(raw).strip().rstrip("%").strip())
+    except InvalidOperation:
+        raise bad
+    if not rate.is_finite() or rate < 0 or rate > 20:
+        raise bad
+    return rate.quantize(Decimal("0.001"))

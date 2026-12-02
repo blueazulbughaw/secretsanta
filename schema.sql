@@ -155,6 +155,7 @@ CREATE TABLE events (
   game_master_id     BIGINT UNSIGNED NULL,     -- one of the attendees, set by the clan admin
   budget_amount      DECIMAL(10,2) NULL,       -- NULL = no budget rule
   budget_currency    CHAR(3) NOT NULL DEFAULT 'USD',
+  sales_tax_rate     DECIMAL(5,3) NOT NULL DEFAULT 7.250,  -- % for "total with tax" (California's statewide rate)
   wishlist_limit     TINYINT UNSIGNED NOT NULL DEFAULT 5,
   wishlist_deadline  DATE NULL,  -- last day to add gifts; daily reminders until then
   use_codenames      TINYINT(1) NOT NULL DEFAULT 0,
@@ -252,7 +253,8 @@ CREATE TABLE wishlists (
   item_name       VARCHAR(200) NOT NULL,
   description     TEXT NULL,
   link_url        VARCHAR(500) NULL,
-  price_estimate  DECIMAL(10,2) NULL,
+  price_estimate  DECIMAL(10,2) NULL,           -- for a bundle, the sum of its parts
+  bundle_parts    TEXT NULL,                   -- JSON [{name, price}] when the gift is a bundle
   priority        TINYINT UNSIGNED NOT NULL DEFAULT 3,  -- 1 = most wanted
   photo_path      VARCHAR(255) NULL,           -- relative path under app/static/
   is_purchased    TINYINT(1) NOT NULL DEFAULT 0,

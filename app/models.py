@@ -1,4 +1,6 @@
+import json
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from .extensions import db
 
 # BigInteger on MySQL, Integer on SQLite (SQLite only autoincrements INTEGER PKs)
@@ -184,6 +186,9 @@ class Event(db.Model):
     game_master_id = db.Column(db.BigInteger, db.ForeignKey("users.id", ondelete="SET NULL"))
     budget_amount = db.Column(db.Numeric(10, 2))
     budget_currency = db.Column(db.String(3), nullable=False, default="USD")
+    # Sales tax %, for the "total with tax" shown on gifts. California's statewide rate
+    # by default; the clan admin can set their city's rate on the event form.
+    sales_tax_rate = db.Column(db.Numeric(5, 3), nullable=False, default=7.25, server_default="7.250")
     wishlist_limit = db.Column(db.SmallInteger, nullable=False, default=5)
     # Last day to add gifts. Until then, anyone with an empty wishlist gets a daily reminder
     # and the clan admins a daily list of who that is (services/reminder_service.py).
@@ -212,6 +217,7 @@ class Event(db.Model):
             "game_master_id": self.game_master_id,
             "budget_amount": float(self.budget_amount) if self.budget_amount else None,
             "budget_currency": self.budget_currency,
+            "sales_tax_rate": float(self.sales_tax_rate if self.sales_tax_rate is not None else 7.25),
             "wishlist_limit": self.wishlist_limit,
             "wishlist_deadline": self.wishlist_deadline.isoformat() if self.wishlist_deadline else None,
             "use_codenames": self.use_codenames,
@@ -294,12 +300,25 @@ class WishlistItem(db.Model):
     description = db.Column(db.Text)
     link_url = db.Column(db.String(500))
     price_estimate = db.Column(db.Numeric(10, 2))
+    # A bundle: one gift made of a few things, as JSON [{"name": ..., "price": "5.00"|null}].
+    # price_estimate is then the sum of the parts' prices.
+    bundle_parts = db.Column(db.Text)
     priority = db.Column(db.SmallInteger, nullable=False, default=3)
     photo_path = db.Column(db.String(255))
     is_purchased = db.Column(db.Boolean, nullable=False, default=False)
     purchased_by = db.Column(db.BigInteger, db.ForeignKey("users.id", ondelete="SET NULL"))
     purchased_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def bundle(self):
+        if not self.bundle_parts:
+            return []
+        try:
+            parts = json.loads(self.bundle_parts)
+        except ValueError:
+            return []
+        return [{"name": p.get("name", ""), "price": float(p["price"]) if p.get("price") is not None else None}
+                for p in parts if isinstance(p, dict)]
 
     def to_dict(self, include_purchase=False):
         d = {
@@ -309,7 +328,14 @@ class WishlistItem(db.Model):
             "price_estimate": float(self.price_estimate) if self.price_estimate else None,
             "priority": self.priority,
             "photo_url": f"/static/{self.photo_path}" if self.photo_path else None,
+            "bundle": self.bundle(),
         }
+        ev = db.session.get(Event, self.event_id)
+        if ev:
+            d["currency"] = ev.budget_currency or "USD"
+            if self.price_estimate is not None:
+                rate = Decimal(str(ev.sales_tax_rate if ev.sales_tax_rate is not None else 7.25))
+                d["price_with_tax"] = float((self.price_estimate * (1 + rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         if include_purchase:  # never for the wishlist owner
             d["is_purchased"] = self.is_purchased
         return d

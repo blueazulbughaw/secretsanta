@@ -8,7 +8,8 @@ from ..models import (Event, EventParticipant, FamilyMember, Assignment, Wishlis
                       Message, Announcement, EventDish, Notification, GiftCardAttempt, User)
 from ..services.notification_service import notify
 from ..services.photo_service import remove_photo
-from ..utils import parse_amount, clean_text, parse_bool, parse_id, json_body, InputError
+from ..utils import parse_amount, parse_tax_rate, clean_text, parse_bool, parse_id, json_body, InputError
+from decimal import Decimal
 from ..middleware.auth import (require_auth, require_family_member, require_family_admin, archived_error,
                                require_event_access, hidden_from)
 
@@ -97,6 +98,7 @@ def create_event(family_id):
         family_id=family_id, name=name, event_date=event_date,
         budget_amount=parse_amount(data.get("budget_amount"), "gift amount"),
         budget_currency=_parse_currency(data.get("budget_currency")),
+        sales_tax_rate=parse_tax_rate(data["sales_tax_rate"]) if "sales_tax_rate" in data else Decimal("7.25"),
         wishlist_limit=5 if raw_limit in (None, "") else _parse_wishlist_limit(raw_limit),
         use_codenames=parse_bool(data.get("use_codenames"), "Codenames"),
         allow_same_household=parse_bool(data.get("allow_same_household"), "Same-household matches"),
@@ -173,6 +175,8 @@ def update_event(event_id):
         ev.budget_amount = parse_amount(data["budget_amount"], "gift amount")
     if "budget_currency" in data:
         ev.budget_currency = _parse_currency(data["budget_currency"])
+    if "sales_tax_rate" in data:
+        ev.sales_tax_rate = parse_tax_rate(data["sales_tax_rate"])
     if "wishlist_limit" in data:
         ev.wishlist_limit = _parse_wishlist_limit(data["wishlist_limit"])
     if "use_codenames" in data:

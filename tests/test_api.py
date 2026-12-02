@@ -600,6 +600,62 @@ def test_a_giftees_list_holds_still_once_their_secret_santa_buys(app, users):
     assert bob.patch(f"/api/wishlists/{c['id']}", json={"item_name": "Cap"}).status_code == 200
 
 
+def test_gift_price_with_tax_and_bundles(app, users):
+    import json
+    fam = users["_family"]
+    admin, bob, cara = users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
+    ev = admin.post(f"/api/families/{fam['id']}/events",
+                    json={"name": "Xmas", "event_date": future_date(), "budget_amount": 50}).get_json()["event"]
+    assert ev["sales_tax_rate"] == 7.25                       # California's statewide rate by default
+    join_everyone(users, ev)
+    url = f"/api/events/{ev['id']}/wishlists"
+    mine = bob.get(f"{url}/mine").get_json()
+    assert (mine["budget_amount"], mine["sales_tax_rate"], mine["currency"]) == (50, 7.25, "USD")
+
+    # a plain gift with a price shows its total with tax
+    lamp = bob.post(url, json={"item_name": "Lamp", "price_estimate": "20"}).get_json()["item"]
+    assert (lamp["price_estimate"], lamp["price_with_tax"], lamp["bundle"]) == (20, 21.45, [])
+
+    # a bundle: one gift made of a few things; its price is their total (multipart sends JSON text)
+    parts = [{"name": "Popcorn", "price": "5"}, {"name": "Blanket", "price": "25.50"}, {"name": "Candy", "price": ""}]
+    r = bob.post(url, data={"item_name": "Movie night", "bundle": json.dumps(parts)},
+                 content_type="multipart/form-data")
+    assert r.status_code == 201
+    b = r.get_json()["item"]
+    assert b["price_estimate"] == 30.5 and b["price_with_tax"] == 32.71
+    assert b["bundle"] == [{"name": "Popcorn", "price": 5.0}, {"name": "Blanket", "price": 25.5},
+                           {"name": "Candy", "price": None}]
+    # others see it the same way
+    seen = {i["item_name"]: i for w in cara.get(f"{url}/clan").get_json() for i in w["items"]}
+    assert seen["Movie night"]["bundle"][1]["name"] == "Blanket"
+
+    # turning it back into a single gift
+    r = bob.patch(f"/api/wishlists/{b['id']}", json={"bundle": "", "price_estimate": "12"})
+    assert r.get_json()["item"]["bundle"] == [] and r.get_json()["item"]["price_estimate"] == 12
+
+    # bad bundles are refused in plain words
+    for bad, words in (([{"name": "Only one", "price": "3"}], "at least two"),
+                       ([{"name": "", "price": "3"}, {"name": "Mug", "price": "4"}], "what each thing"),
+                       ([{"name": f"t{i}"} for i in range(11)], "up to 10"),
+                       ("not json", "went wrong"), ({"name": "x"}, "went wrong"),
+                       ([{"name": "a", "price": "abc"}, {"name": "b"}], "as a number")):
+        r = bob.post(url, json={"item_name": "Bad", "bundle": bad})
+        assert r.status_code == 400 and words in r.get_json()["error"], (bad, r.get_json())
+
+    # a gift card hidden inside a bundle is still a gift card
+    admin.patch(f"/api/families/{fam['id']}", json={"allow_gift_cards": False})
+    r = bob.post(url, json={"item_name": "Treats", "bundle": [{"name": "Socks"}, {"name": "Starbucks gift card"}]})
+    assert r.status_code == 400 and r.get_json().get("gift_card")
+
+    # the clan admin sets their city's rate; 0 turns tax off; nonsense is refused
+    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "9.5"}).status_code == 200
+    assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 21.9
+    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "25"}).status_code == 400
+    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "abc"}).status_code == 400
+    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": ""}).status_code == 200
+    assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 20
+
+
 def test_events_have_separate_participants_and_can_be_edited(users):
     fam = users["_family"]
     admin, bob = users[ADMIN_USER], users[BOB_USER]

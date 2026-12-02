@@ -147,7 +147,7 @@ All JSON, prefixed `/api`. 🔒 = auth required, 👑 = family admin.
 - `DELETE /events/:id/assignments` 👑 — only while status ≠ completed; re-roll
 
 **Wishlists**
-- `GET /events/:id/wishlists/mine` 🔒 — never includes `is_purchased` or anything else that hints a gift was bought
+- `GET /events/:id/wishlists/mine` 🔒 — never includes `is_purchased` or anything else that hints a gift was bought; also returns `budget_amount`, `currency`, `sales_tax_rate` for the gift form's total-with-tax and gift-amount reminder. Items carry `bundle` ([{name, price}], [] if not a bundle), `currency` and `price_with_tax`; POST/PATCH take `bundle` (JSON list, or JSON text in a multipart form; "" clears it) and `price_estimate`
 - `POST /events/:id/wishlists` 🔒 — enforces `wishlist_limit`; JSON or multipart (optional `photo`, max 8MB, stored shrunk to 1200px); `link_url` must be a valid web link and is saved as an absolute http(s) URL (`https://` is added when missing)
 - `PATCH|DELETE /wishlists/:itemId` 🔒 — owner only; allowed even after someone else bought it (the buyer is notified of the change/removal), but refused (also reorder) once the list is frozen: wishlist deadline passed, or their own Secret Santa bought one of their gifts (`frozen` on GET .../mine says why)
 - `PUT /events/:id/wishlists/order` 🔒 — `{ item_ids: [...] }`, every one of the caller's gifts for the event; position = priority (first = wanted most). There is no separate priority input: new gifts are appended, PATCH ignores `priority`, and all wishlist reads sort by (priority, id)

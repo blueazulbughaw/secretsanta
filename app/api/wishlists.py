@@ -1,5 +1,7 @@
+import json
 import re
 from datetime import date, datetime
+from decimal import Decimal
 
 from flask import Blueprint, request, jsonify, g
 
@@ -26,6 +28,44 @@ def _item_name(data):
     if not name:
         raise InputError("Please type what the gift is.")
     return name
+
+
+BUNDLE_MAX_PARTS, BUNDLE_PART_MAX = 10, 120
+
+
+def _bundle(data):
+    """A bundle's parts from the form (`bundle`: a JSON list of {name, price}, as text in a
+    multipart form). Returns (parts, total) - parts [] when it's not a bundle, total the sum
+    of the prices given (None if none were)."""
+    raw = data.get("bundle")
+    if raw is None or raw == "" or raw == []:
+        return [], None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raise InputError("Something went wrong with the bundle. Please try again.")
+    if not isinstance(raw, list):
+        raise InputError("Something went wrong with the bundle. Please try again.")
+    parts = []
+    for p in raw:
+        if not isinstance(p, dict):
+            raise InputError("Something went wrong with the bundle. Please try again.")
+        name = clean_text(p.get("name"), BUNDLE_PART_MAX, "A thing in the bundle")
+        price = parse_amount(p.get("price"), "price")
+        if not name and price is None:
+            continue  # an empty row
+        if not name:
+            raise InputError("Please type what each thing in the bundle is.")
+        parts.append({"name": name, "price": str(price) if price is not None else None})
+    if not parts:
+        return [], None
+    if len(parts) < 2:
+        raise InputError("A bundle needs at least two things. For just one, untick \"bundle\".")
+    if len(parts) > BUNDLE_MAX_PARTS:
+        raise InputError(f"A bundle can have up to {BUNDLE_MAX_PARTS} things.")
+    prices = [Decimal(p["price"]) for p in parts if p["price"] is not None]
+    return parts, (sum(prices) if prices else None)
 
 
 def _uploaded_photo():
@@ -133,6 +173,9 @@ def my_wishlist(event_id):
                     "deadline": ev.wishlist_deadline.isoformat() if ev.wishlist_deadline else None,
                     "deadline_passed": _deadline_passed(ev),
                     "frozen": _list_frozen(ev, g.user.id),
+                    "budget_amount": float(ev.budget_amount) if ev.budget_amount else None,
+                    "currency": ev.budget_currency or "USD",
+                    "sales_tax_rate": float(ev.sales_tax_rate if ev.sales_tax_rate is not None else 7.25),
                     "gift_cards_allowed": Family.query.get(ev.family_id).allow_gift_cards})
 
 
@@ -159,8 +202,9 @@ def add_item(event_id):
     name = _item_name(data)
     description = clean_text(data.get("description"), DESCRIPTION_MAX, "The description", multiline=True)
     link_url = normalize_link_url(data.get("link_url")) or None
-    price = parse_amount(data.get("price_estimate"), "price")
-    refused = _refuse_gift_card(ev, [name, description, link_url])
+    parts, bundle_total = _bundle(data)
+    price = bundle_total if parts else parse_amount(data.get("price_estimate"), "price")
+    refused = _refuse_gift_card(ev, [name, description, link_url] + [p["name"] for p in parts])
     if refused:
         return refused
 
@@ -180,6 +224,7 @@ def add_item(event_id):
         description=description or None,
         link_url=link_url,
         price_estimate=price,
+        bundle_parts=json.dumps(parts) if parts else None,
         priority=last + 1,
         photo_path=photo_path,
     )
@@ -267,7 +312,14 @@ def edit_item(item_id):
                                  multiline=True) or None
     link_url = normalize_link_url(data.get("link_url")) or None if "link_url" in data else item.link_url
     price = parse_amount(data.get("price_estimate"), "price") if "price_estimate" in data else item.price_estimate
-    refused = _refuse_gift_card(ev, [name, description, link_url])
+    bundle_json = item.bundle_parts
+    if "bundle" in data:
+        parts, bundle_total = _bundle(data)
+        bundle_json = json.dumps(parts) if parts else None
+        if parts:
+            price = bundle_total
+    parts_names = [p["name"] for p in json.loads(bundle_json)] if bundle_json else []
+    refused = _refuse_gift_card(ev, [name, description, link_url] + parts_names)
     if refused:
         return refused
     old_photo = None
@@ -278,9 +330,10 @@ def edit_item(item_id):
             return jsonify({"error": str(e)}), 400
         old_photo, item.photo_path = item.photo_path, new_photo
     before = item.item_name
-    changed = (name, description, link_url, price) != (item.item_name, item.description,
-                                                        item.link_url, item.price_estimate) or photo
+    changed = (name, description, link_url, price, bundle_json) != (
+        item.item_name, item.description, item.link_url, item.price_estimate, item.bundle_parts) or photo
     item.item_name, item.description, item.link_url, item.price_estimate = name, description, link_url, price
+    item.bundle_parts = bundle_json
     db.session.commit()
     if changed:
         _tell_buyer(item, ev, f"changed a gift you bought: \"{before}\"",

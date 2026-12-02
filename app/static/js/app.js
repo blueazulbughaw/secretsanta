@@ -488,6 +488,21 @@ function avatarHtml(user, cls) {
 // Shared top of every wishlist card: small photo (if any), name, priority,
 // description, and the link last. A gift's priority is its place in the list
 // (`rank`, 1 = wanted most), which its owner sets by dragging.
+function fmtMoney(n, cur = "USD") {
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur || "USD" }).format(n); }
+  catch (_) { return `${cur || ""} ${Number(n).toFixed(2)}`; }
+}
+// A gift's price line ("$20.00 · $21.45 with tax") and, for a bundle, what's in it.
+function wishPriceHtml(item) {
+  const cur = item.currency;
+  const parts = item.bundle && item.bundle.length ? `
+    <div class="wish-bundle"><span class="wish-bundle-tag">Bundle</span>
+      <ul>${item.bundle.map(p => `<li><span>${esc(p.name)}</span>${p.price != null ? `<span class="muted">${esc(fmtMoney(p.price, cur))}</span>` : ""}</li>`).join("")}</ul>
+    </div>` : "";
+  const price = item.price_estimate != null ? `
+    <p class="wish-price"><strong>${esc(fmtMoney(item.price_estimate, cur))}</strong>${item.price_with_tax != null ? ` <span class="muted">· ${esc(fmtMoney(item.price_with_tax, cur))} with tax</span>` : ""}</p>` : "";
+  return parts + price;
+}
 function wishCardBody(item, rank) {
   return `
     <div class="wish-card-head">
@@ -498,6 +513,7 @@ function wishCardBody(item, rank) {
       </div>
     </div>
     ${item.description ? `<p class="wish-card-desc">${esc(item.description)}</p>` : ""}
+    ${wishPriceHtml(item)}
     ${normalizeUrl(item.link_url) ? `<a class="wish-link" href="${esc(normalizeUrl(item.link_url))}" target="_blank" rel="noopener">See it online ↗</a>` : ""}`;
 }
 
@@ -1796,7 +1812,13 @@ function pageHelp() {
         `Type what it is. You can add notes (size, color), a web link, or a photo - all optional.`,
         `Tap ${B("Add to My List")}.`)],
       ["How do I show which gift I want most?", `<p>Your gifts are in order: the top one is your first choice. To move one, <strong>press and hold</strong> it, then drag it up or down and let go.</p>`],
-      ["Will I find out who bought my gifts?", `<p>No - it stays a surprise. You'll never see whether a gift was bought or by whom. Once someone buys one, you just can't change or delete it anymore.</p>`],
+      ["Will I find out who bought my gifts?", `<p>No - it stays a surprise. You'll never see which gift was bought or by whom. Once your Secret Santa starts shopping (or the last day for wishlists has passed), the gifts on your list can't be changed anymore.</p>`],
+      ["How do I add a bundle of a few small things?", S(
+        `Tap ${B("+ Add a Gift Idea")} and give it a name, like "Movie night".`,
+        `Tick <strong>This gift is a bundle of a few things</strong>.`,
+        `Type each thing and about how much it costs. Tap ${B("+ Add another thing")} for more.`,
+        `Tap ${B("Add to My List")}. It counts as one gift, and your Secret Santa sees everything in it.`)],
+      ["What does \"Total with tax\" mean?", `<p>When you type a price, the app adds sales tax so you can see about what it really costs. If the total is more than your event's gift amount, or well under it, you'll see a yellow note - it's just a reminder, you can still save it.</p>`],
       ["Can I change or remove a gift?", `<p>Yes. On ${B("My Wishlist")}, tap ${B("Edit")} or ${B("Delete")} under the gift - until someone has bought it.</p>`],
     ] },
     { title: "My giftee (the person I'm buying for)", items: [
@@ -2634,6 +2656,7 @@ function wishRulesNote(d) {
 function renderWishForm(eventId, d, item) {
   const editing = !!item;
   const hadPhoto = editing && !!item.photo_url;
+  const isBundle = editing && item.bundle && item.bundle.length > 0;
   render(editing ? "Edit Gift Idea" : "Add a Gift Idea", `
     <div id="msg"></div>
     ${wishRulesNote(d)}
@@ -2643,6 +2666,17 @@ function renderWishForm(eventId, d, item) {
     <textarea id="idesc" rows="3" maxlength="1000">${esc(editing ? item.description || "" : "")}</textarea>
     <label for="ilink">Web link <span class="muted">(optional)</span></label>
     <input id="ilink" type="text" inputmode="url" maxlength="500" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(editing ? item.link_url || "" : "")}">
+    <div class="check-row" style="margin-top:1rem"><input type="checkbox" id="ibundle" ${isBundle ? "checked" : ""}><label for="ibundle" style="margin:0">This gift is a bundle of a few things</label></div>
+    <div id="singlePrice" ${isBundle ? "hidden" : ""}>
+      <label for="iprice">Price <span class="muted">(about how much, optional)</span></label>
+      <input id="iprice" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${esc(editing && !isBundle && item.price_estimate != null ? item.price_estimate : "")}">
+    </div>
+    <div id="bundleBox" ${isBundle ? "" : "hidden"}>
+      <p class="muted" style="margin:.6rem 0 .3rem">What's in the bundle? Type each thing and about how much it costs.</p>
+      <div id="bundleRows"></div>
+      <button type="button" class="btn btn-quiet" id="addPartBtn" style="width:auto">+ Add another thing</button>
+    </div>
+    <div id="priceSummary" class="price-summary" aria-live="polite"></div>
     <label for="iphoto">Photo <span class="muted">(optional)</span></label>
     <input id="iphoto" type="file" accept="image/*" class="visually-hidden">
     <label for="iphoto" class="photo-drop">
@@ -2657,6 +2691,62 @@ function renderWishForm(eventId, d, item) {
   `, { card: true });
   const backToList = () => go(`/events/${eventId}/wishlist`);
   document.getElementById("cancelWishBtn").onclick = backToList;
+  // Price / bundle: the total with tax, and a gentle warning against the event's gift amount.
+  const rowsEl = document.getElementById("bundleRows");
+  const addBtn = document.getElementById("addPartBtn");
+  const addRow = (p = {}) => {
+    if (rowsEl.children.length >= 10) return;
+    const row = h(`<div class="bundle-row">
+      <input class="bpart-name" maxlength="120" placeholder="What is it?" aria-label="What is it?" value="${esc(p.name || "")}">
+      <input class="bpart-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Price" aria-label="Price" value="${esc(p.price != null ? p.price : "")}">
+      <button type="button" class="bundle-remove" aria-label="Remove this thing">✕</button>
+    </div>`).firstElementChild;
+    row.querySelector(".bundle-remove").onclick = () => {
+      row.remove();
+      if (!rowsEl.children.length) addRow();
+      addBtn.hidden = rowsEl.children.length >= 10;
+      updatePrice();
+    };
+    rowsEl.append(row);
+    addBtn.hidden = rowsEl.children.length >= 10;
+  };
+  const bundleOn = () => document.getElementById("ibundle").checked;
+  const bundleParts = () => [...rowsEl.querySelectorAll(".bundle-row")].map(r => ({
+    name: r.querySelector(".bpart-name").value.trim(), price: r.querySelector(".bpart-price").value.trim() }))
+    .filter(p => p.name || p.price);
+  const priceNow = () => {
+    if (!bundleOn()) { const v = parseFloat(document.getElementById("iprice").value); return isNaN(v) ? null : v; }
+    const prices = bundleParts().map(p => parseFloat(p.price)).filter(v => !isNaN(v));
+    return prices.length ? prices.reduce((a, b) => a + b, 0) : null;
+  };
+  const updatePrice = () => {
+    const box = document.getElementById("priceSummary");
+    const price = priceNow();
+    if (price == null) { box.innerHTML = ""; return; }
+    const rate = d.sales_tax_rate || 0, cur = d.currency;
+    const total = Math.round(price * (1 + rate / 100) * 100 + 1e-6) / 100;  // half-up, like the server
+    let warn = "";
+    if (d.budget_amount) {
+      if (total > d.budget_amount) warn = `That's more than the ${esc(fmtMoney(d.budget_amount, cur))} gift amount for this event.`;
+      else if (total < d.budget_amount / 2) warn = `That's well under the ${esc(fmtMoney(d.budget_amount, cur))} gift amount for this event. You could make it a bundle and add a few more things.`;
+    }
+    box.innerHTML = `<div class="price-total">
+        ${bundleOn() ? `<span>Bundle: <strong>${esc(fmtMoney(price, cur))}</strong></span>` : ""}
+        <span>Total with tax${rate ? ` (${rate}%)` : ""}: <strong>${esc(fmtMoney(total, cur))}</strong></span>
+        ${d.budget_amount ? `<span class="muted">Gift amount: ${esc(fmtMoney(d.budget_amount, cur))}</span>` : ""}
+      </div>
+      ${warn ? `<div class="alert alert-info" style="margin:.5rem 0 0">${warn}</div>` : ""}`;
+  };
+  (isBundle ? item.bundle : [{}, {}]).forEach(p => addRow(p));
+  document.getElementById("ibundle").onchange = () => {
+    document.getElementById("singlePrice").hidden = bundleOn();
+    document.getElementById("bundleBox").hidden = !bundleOn();
+    updatePrice();
+  };
+  addBtn.onclick = () => { addRow(); rowsEl.lastElementChild.querySelector("input").focus(); };
+  document.getElementById("iprice").addEventListener("input", updatePrice);
+  rowsEl.addEventListener("input", updatePrice);
+  updatePrice();
   const photoInput = document.getElementById("iphoto");
   photoInput.onchange = () => {
     const file = photoInput.files[0];
@@ -2688,6 +2778,15 @@ function renderWishForm(eventId, d, item) {
       fd.append("item_name", document.getElementById("iname").value);
       fd.append("description", document.getElementById("idesc").value);
       fd.append("link_url", link);
+      if (bundleOn()) {
+        const parts = bundleParts();
+        if (parts.some(p => !p.name)) { showError({ message: "Please type what each thing in the bundle is." }); window.scrollTo(0, 0); return; }
+        if (parts.length < 2) { showError({ message: 'A bundle needs at least two things. For just one, untick "bundle".' }); window.scrollTo(0, 0); return; }
+        fd.append("bundle", JSON.stringify(parts));
+      } else {
+        fd.append("bundle", "");
+        fd.append("price_estimate", document.getElementById("iprice").value);
+      }
       if (photo) fd.append("photo", photo);
       if (editing) await api.patchForm(`/wishlists/${item.id}`, fd);
       else await api.postForm(`/events/${eventId}/wishlists`, fd);
@@ -3691,6 +3790,9 @@ async function renderEventForm(ev) {
     <select id="egm"></select>
     <label for="ebudget">Gift amount <span class="muted">(optional)</span></label>
     <input id="ebudget" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(editing && ev.budget_amount ? ev.budget_amount : "")}">
+    <label for="etax">Sales tax % <span class="muted">(California is 7.25%; your city may be higher)</span></label>
+    <input id="etax" type="number" inputmode="decimal" min="0" max="20" step="0.001" value="${esc(editing ? ev.sales_tax_rate : 7.25)}">
+    <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Used to show each gift's total with tax. People get a reminder when a gift is over the gift amount, or well under it.</p>
 
     <h2 style="margin-top:1.5rem">Good to know</h2>
     <p class="muted">Everyone in the clan sees these on the event page.</p>
@@ -3763,6 +3865,7 @@ async function renderEventForm(ev) {
       location: val("eplace"),
       theme: val("etheme"),
       budget_amount: val("ebudget") || null,
+      sales_tax_rate: val("etax"),
       rules: val("erules"),
       what_to_bring: val("ebring"),
       other_info: val("eother"),
