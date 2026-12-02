@@ -607,7 +607,7 @@ def test_gift_price_with_tax_and_bundles(app, users, tmp_path):
     admin, bob, cara = users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
     ev = admin.post(f"/api/families/{fam['id']}/events",
                     json={"name": "Xmas", "event_date": future_date(), "budget_amount": 50}).get_json()["event"]
-    assert ev["sales_tax_rate"] == 7.25                       # California's statewide rate by default
+    assert admin.get(f"/api/families/{fam['id']}").get_json()["sales_tax_rate"] == 7.25  # California's statewide rate
     join_everyone(users, ev)
     url = f"/api/events/{ev['id']}/wishlists"
     mine = bob.get(f"{url}/mine").get_json()
@@ -675,12 +675,19 @@ def test_gift_price_with_tax_and_bundles(app, users, tmp_path):
     assert mug_file.exists() and bob.delete(f"/api/wishlists/{g['id']}").status_code == 200
     assert not mug_file.exists()
 
-    # the clan admin sets their city's rate; blank turns tax off; nonsense is refused
-    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "9.5"}).status_code == 200
-    assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 21.9
-    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "25"}).status_code == 400
-    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": "abc"}).status_code == 400
-    assert admin.patch(f"/api/events/{ev['id']}", json={"sales_tax_rate": ""}).status_code == 200
+    # the clan admin sets their city's rate once, on the clan (every event uses it); only
+    # a clan admin may; blank turns tax off; nonsense is refused; the clan name is untouched
+    fam_url = f"/api/families/{fam['id']}"
+    name = admin.get(fam_url).get_json()["name"]
+    assert bob.patch(fam_url, json={"sales_tax_rate": "10.25"}).status_code == 403
+    r = admin.patch(fam_url, json={"sales_tax_rate": "10.25"})
+    assert r.status_code == 200 and r.get_json()["family"]["sales_tax_rate"] == 10.25
+    assert admin.get(fam_url).get_json()["name"] == name
+    assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 22.05
+    assert bob.get(f"{url}/mine").get_json()["sales_tax_rate"] == 10.25
+    assert admin.patch(fam_url, json={"sales_tax_rate": "25"}).status_code == 400
+    assert admin.patch(fam_url, json={"sales_tax_rate": "abc"}).status_code == 400
+    assert admin.patch(fam_url, json={"sales_tax_rate": ""}).status_code == 200
     assert bob.get(f"{url}/mine").get_json()["items"][0]["price_with_tax"] == 20
 
 
@@ -2277,7 +2284,7 @@ def test_clan_admin_can_limit_members_to_their_giftees_wishlist(users):
     r = admin.patch(f"/api/families/{fid}", json={"open_wishlists": False})
     assert r.status_code == 200 and r.get_json()["family"] == {"id": fid, "name": "Test Fam", "open_wishlists": False,
                                                                  "allow_gift_cards": True, "show_past_events": True,
-                                                                 "allow_phone_login": True}
+                                                                 "allow_phone_login": True, "sales_tax_rate": 7.25}
     assert bob.get(f"/api/families/{fid}").get_json()["open_wishlists"] is False
 
     giftee = bob.get(f"/api/events/{eid}/assignments/mine").get_json()["giftee_user_id"]

@@ -12,7 +12,7 @@ from ..services import otp_service
 from ..services.notification_service import notify, notify_many
 from ..utils import (normalize_phone, normalize_username, new_username as clean_new_username,
                      hash_password, slugify_username_base,
-                     clean_text, normalize_email, parse_id, parse_bool, json_body, InputError)
+                     clean_text, normalize_email, parse_id, parse_bool, parse_tax_rate, json_body, InputError)
 
 bp = Blueprint("families", __name__)
 
@@ -201,7 +201,7 @@ CLAN_SWITCHES = {"open_wishlists": "Everyone sees every wishlist",
 
 
 def _settings(fam):
-    return {f: getattr(fam, f) for f in CLAN_SWITCHES}
+    return {**{f: getattr(fam, f) for f in CLAN_SWITCHES}, "sales_tax_rate": float(fam.tax_rate())}
 
 
 @bp.get("/families/<int:family_id>")
@@ -242,7 +242,7 @@ def rename_family(family_id):
     data = json_body()
     # Any field may come on its own: the clan name and each settings switch are saved
     # separately on Manage My Clan.
-    if "name" in data or not any(f in data for f in CLAN_SWITCHES):
+    if "name" in data or not any(f in data for f in [*CLAN_SWITCHES, "sales_tax_rate"]):
         name = clean_text(data.get("name"), CLAN_NAME_MAX, "Clan name")
         if not name:
             return jsonify({"error": "Please give your clan a name."}), 400
@@ -250,6 +250,8 @@ def rename_family(family_id):
     for field, label in CLAN_SWITCHES.items():
         if field in data:
             setattr(fam, field, parse_bool(data[field], label))
+    if "sales_tax_rate" in data:
+        fam.sales_tax_rate = parse_tax_rate(data["sales_tax_rate"])
     db.session.commit()
     return jsonify({"ok": True, "family": {"id": fam.id, "name": fam.name, **_settings(fam)}})
 

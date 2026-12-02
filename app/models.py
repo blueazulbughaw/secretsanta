@@ -119,6 +119,12 @@ class Family(db.Model):
     # False: this clan's members can't sign in with a texted code (password only). The app
     # admin's switch (AppSetting "phone_login") turns it off for everyone.
     allow_phone_login = db.Column(db.Boolean, nullable=False, default=True)
+    # Sales tax %, for the "estimated price with tax" shown on gifts. California's
+    # statewide rate by default; the clan admin sets their city's on Manage My Clan.
+    sales_tax_rate = db.Column(db.Numeric(5, 3), nullable=False, default=7.25, server_default="7.250")
+
+    def tax_rate(self):
+        return Decimal(str(self.sales_tax_rate if self.sales_tax_rate is not None else 7.25))
 
 
 class AppSetting(db.Model):
@@ -186,9 +192,6 @@ class Event(db.Model):
     game_master_id = db.Column(db.BigInteger, db.ForeignKey("users.id", ondelete="SET NULL"))
     budget_amount = db.Column(db.Numeric(10, 2))
     budget_currency = db.Column(db.String(3), nullable=False, default="USD")
-    # Sales tax %, for the "total with tax" shown on gifts. California's statewide rate
-    # by default; the clan admin can set their city's rate on the event form.
-    sales_tax_rate = db.Column(db.Numeric(5, 3), nullable=False, default=7.25, server_default="7.250")
     wishlist_limit = db.Column(db.SmallInteger, nullable=False, default=5)
     # Last day to add gifts. Until then, anyone with an empty wishlist gets a daily reminder
     # and the clan admins a daily list of who that is (services/reminder_service.py).
@@ -217,7 +220,6 @@ class Event(db.Model):
             "game_master_id": self.game_master_id,
             "budget_amount": float(self.budget_amount) if self.budget_amount else None,
             "budget_currency": self.budget_currency,
-            "sales_tax_rate": float(self.sales_tax_rate if self.sales_tax_rate is not None else 7.25),
             "wishlist_limit": self.wishlist_limit,
             "wishlist_deadline": self.wishlist_deadline.isoformat() if self.wishlist_deadline else None,
             "use_codenames": self.use_codenames,
@@ -353,7 +355,8 @@ class WishlistItem(db.Model):
             d["currency"] = ev.budget_currency or "USD"
             total = self.total_price()
             if total is not None:
-                rate = Decimal(str(ev.sales_tax_rate if ev.sales_tax_rate is not None else 7.25))
+                fam = db.session.get(Family, ev.family_id)
+                rate = fam.tax_rate() if fam else Decimal("7.25")
                 d["total_price"] = float(total)
                 d["price_with_tax"] = float((total * (1 + rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         if include_purchase:  # never for the wishlist owner

@@ -203,7 +203,7 @@ def my_wishlist(event_id):
                     "frozen": _list_frozen(ev, g.user.id),
                     "budget_amount": float(ev.budget_amount) if ev.budget_amount else None,
                     "currency": ev.budget_currency or "USD",
-                    "sales_tax_rate": float(ev.sales_tax_rate if ev.sales_tax_rate is not None else 7.25),
+                    "sales_tax_rate": float(Family.query.get(ev.family_id).tax_rate()),
                     "gift_cards_allowed": Family.query.get(ev.family_id).allow_gift_cards})
 
 

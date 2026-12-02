@@ -312,8 +312,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   may only name that gift's own bundle photos). price_estimate stays the gift's own price;
   `total_price` = it + the bundled things'. It is ONE gift, bought as a whole; the card
   shows the bundled things under "Bundled with". Under the prices the form shows the
-  estimated price with tax (event's `sales_tax_rate`, default 7.25 = California statewide, set
-  by the clan admin beside Gift amount on the event form) and a yellow reminder when that
+  estimated price with tax (the CLAN's `families.sales_tax_rate`, default 7.25 =
+  California statewide, set once by the clan admin in the "Sales tax" card on Manage My Clan
+  and used by every event - moved off the event form at the user's request; PATCH
+  /families/:id `sales_tax_rate`) and a yellow reminder when that
   total is over the event's gift amount or under half of it - a reminder only, never
   blocks saving. Cards show "About $20.00 · $21.45 with tax" (`price_with_tax` of the total, rounded half-up
   in both server and app.js) and a bundle's contents.

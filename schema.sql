@@ -76,6 +76,7 @@ CREATE TABLE families (
   created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   open_wishlists TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members see only their giftee's wishlist
   allow_gift_cards TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = gift cards refused on wishlists, admins told
+  sales_tax_rate DECIMAL(5,3) NOT NULL DEFAULT 7.250,  -- % for gifts' "with tax" price (California statewide)
   show_past_events TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members don't see events that are over
   allow_phone_login TINYINT(1) NOT NULL DEFAULT 1, -- 0 = members sign in with a password only
   CONSTRAINT fk_families_creator FOREIGN KEY (created_by)
@@ -155,7 +156,6 @@ CREATE TABLE events (
   game_master_id     BIGINT UNSIGNED NULL,     -- one of the attendees, set by the clan admin
   budget_amount      DECIMAL(10,2) NULL,       -- NULL = no budget rule
   budget_currency    CHAR(3) NOT NULL DEFAULT 'USD',
-  sales_tax_rate     DECIMAL(5,3) NOT NULL DEFAULT 7.250,  -- % for "total with tax" (California's statewide rate)
   wishlist_limit     TINYINT UNSIGNED NOT NULL DEFAULT 5,
   wishlist_deadline  DATE NULL,  -- last day to add gifts; daily reminders until then
   use_codenames      TINYINT(1) NOT NULL DEFAULT 0,

@@ -1929,6 +1929,11 @@ route(/^\/admin\/tutorials$/, () => {
         <li>${B("Gift cards are allowed on wishlists")} - off: gifts mentioning a gift card are refused.</li>
         <li>${B("Members can see past events")} - off: members only see events that haven't happened yet.</li>
         <li>${B("Members can sign in with a texted code")} - off: everyone signs in with a password only.</li></ul>`],
+      ["How do I set the sales tax?", S(
+        `Go to ${B("Manage My Clan")}.`,
+        `In the <strong>Sales tax</strong> card, type your city's rate (for example 10.25).`,
+        `Tap ${B("Save Sales Tax")}.`) +
+        `<p>Every gift's estimated price with tax uses it, in all your events. California is 7.25% statewide; most cities are higher.</p>`],
     ] },
   ]);
 });
@@ -3354,6 +3359,15 @@ route(/^\/admin$/, async () => {
       <div id="wishMsg"></div>
     </section>
 
+    <section class="card form-card">
+      <h2>Sales tax</h2>
+      <p class="muted" style="margin-top:0">Used to show each gift's estimated price with tax, in every event. California is 7.25% statewide, but most cities add more (many around Los Angeles are 10.25%) - use your city's rate.</p>
+      <label for="clanTax">Sales tax %</label>
+      <input id="clanTax" type="number" inputmode="decimal" min="0" max="20" step="0.001" value="${esc(fam.sales_tax_rate)}">
+      <div id="taxMsg"></div>
+      <button class="btn btn-secondary" id="saveClanTax">Save Sales Tax</button>
+    </section>
+
     ${nameListCard("Events", events.map(e => ({ name: e.name, href: `/events/${e.id}` })), "No events yet.", "/admin/events", "Manage Events")}
     ${nameListCard("Clan Members", members.map(m => ({ name: m.user.display_name, href: `/members/${m.user.id}`, note: m.household_name || "—" }))
       .sort((x, y) => byName(x.name, y.name)), "No members yet.", "/admin/members", "Manage Clan Members", "Household")}
@@ -3380,6 +3394,13 @@ route(/^\/admin$/, async () => {
       FAMILY.name = r.family.name;
       document.getElementById("nameMsg").innerHTML = alertBox("Clan name saved!", true);
     } catch (e) { showError(e); }
+  };
+  document.getElementById("saveClanTax").onclick = async () => {
+    try {
+      const r = await api.patch(`/families/${FAMILY.id}`, { sales_tax_rate: document.getElementById("clanTax").value });
+      document.getElementById("clanTax").value = r.family.sales_tax_rate;
+      document.getElementById("taxMsg").innerHTML = alertBox(`Sales tax saved: ${r.family.sales_tax_rate}%.`, true);
+    } catch (e) { document.getElementById("taxMsg").innerHTML = alertBox(e.message); }
   };
   $app.querySelectorAll("[data-switch]").forEach(box => box.onchange = async () => {
     const c = CLAN_SWITCHES.find(x => x.field === box.dataset.switch);
@@ -3805,9 +3826,7 @@ async function renderEventForm(ev) {
     <select id="egm"></select>
     <label for="ebudget">Gift amount <span class="muted">(optional)</span></label>
     <input id="ebudget" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(editing && ev.budget_amount ? ev.budget_amount : "")}">
-    <label for="etax">Sales tax % <span class="muted">(California is 7.25%; your city may be higher)</span></label>
-    <input id="etax" type="number" inputmode="decimal" min="0" max="20" step="0.001" value="${esc(editing ? ev.sales_tax_rate : 7.25)}">
-    <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">Used to show each gift's total with tax. People get a reminder when a gift is over the gift amount, or well under it.</p>
+    <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">People get a reminder when a gift (with tax) is over this amount, or well under it.</p>
 
     <h2 style="margin-top:1.5rem">Good to know</h2>
     <p class="muted">Everyone in the clan sees these on the event page.</p>
@@ -3880,7 +3899,6 @@ async function renderEventForm(ev) {
       location: val("eplace"),
       theme: val("etheme"),
       budget_amount: val("ebudget") || null,
-      sales_tax_rate: val("etax"),
       rules: val("erules"),
       what_to_bring: val("ebring"),
       other_info: val("eother"),
