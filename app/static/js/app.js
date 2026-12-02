@@ -164,13 +164,16 @@ const NAV = [
     { key: "groups", href: "/admin/groups", label: "Households" },
     { key: "manage-events", href: "/admin/events", label: "Manage Events" },
     { key: "announce", href: "/admin/announce", label: "Post Announcement" },
+    { key: "tutorials", href: "/admin/tutorials", label: "Admin Tutorials" },
   ] },
   { key: "app-admin", label: "App Admin", href: "/app-admin", appAdminOnly: true, children: [
     { key: "app-clans", href: "/app-admin", label: "All Clans" },
     { key: "app-events", href: "/app-admin/events", label: "All Events" },
     { key: "app-users", href: "/app-admin/users", label: "All Users" },
   ] },
-  { key: "settings", label: "Settings", href: "/settings" },
+  // bottom: kept together at the foot of the menu, just above Sign Out
+  { key: "settings", label: "Settings", href: "/settings", bottom: true },
+  { key: "help", label: "Help & FAQ", href: "/help", bottom: true },
 ];
 
 function navHref(item) {
@@ -201,10 +204,11 @@ function navItemHtml(item, activePath) {
 }
 function renderSidebar(activePath) {
   const noClan = !FAMILY && !ME.user.is_app_admin;   // signed in, not in a clan yet
-  const items = NAV.filter(i => FAMILY
+  const shown = NAV.filter(i => FAMILY
       ? (!i.adminOnly || FAMILY.role === "admin") && (!i.appAdminOnly || ME.user.is_app_admin)
-      : noClan ? !i.adminOnly && !i.appAdminOnly : i.appAdminOnly)
-    .map(i => navItemHtml(i, activePath)).join("");
+      : noClan ? !i.adminOnly && !i.appAdminOnly : i.appAdminOnly);
+  const items = shown.filter(i => !i.bottom).map(i => navItemHtml(i, activePath)).join("");
+  const bottomItems = shown.filter(i => i.bottom).map(i => navItemHtml(i, activePath)).join("");
   const brand = noClan ? `<div class="sidebar-brand">Secret Santa</div>`
     : !FAMILY ? `<div class="sidebar-brand">App Admin</div>`
     : ME.families.length > 1
@@ -217,7 +221,9 @@ function renderSidebar(activePath) {
   $sidebar.innerHTML = `
     ${brand}
     <div class="nav-scroll">${items}</div>
-    <a href="#" id="logoutLink" class="nav-link nav-logout">Sign Out</a>
+    <div class="nav-bottom">${bottomItems}
+      <a href="#" id="logoutLink" class="nav-link nav-logout">Sign Out</a>
+    </div>
   `;
   document.getElementById("logoutLink").onclick = async (e) => {
     e.preventDefault();
@@ -714,6 +720,7 @@ async function navigateOnce() {
     closeSidebar();
     if (path === "/profile") return pageSecuritySetup(false, "profile");
     if (path === "/settings") return pageSecuritySetup(false, "settings");
+    if (path === "/help") return pageHelp();
     if (/^\/(events|wishlist|messages)/.test(path)) return pageNeedsClan();
     if (path !== "/") { history.replaceState(null, "", "#/"); }
     return ME.pending_families.length ? pageWaitingForApproval() : pageNoFamily();
@@ -1691,6 +1698,148 @@ function wirePasswordSave(forced, hasPw) {
 route(/^\/profile$/, () => pageSecuritySetup(false, "profile"));
 route(/^\/settings$/, () => pageSecuritySetup(false, "settings"));
 // Old links (notifications, bookmarks) to the page that used to hold both
+// ---------- Help & FAQ (everyone) and Admin Tutorials (clan admins) ----------
+// Written for older family members: short questions in their words, numbered steps that
+// name the exact button. Keep the button names here in step with the real pages.
+function helpPage(title, intro, sections) {
+  render(title, `
+    <section class="card"><p style="margin:0">${intro}</p></section>
+    ${sections.map(sec => `
+      <section class="card help-card">
+        <h2>${esc(sec.title)}</h2>
+        ${sec.items.map(([q, a]) => `
+          <details class="help-item">
+            <summary>${esc(q)}</summary>
+            <div class="help-answer">${a}</div>
+          </details>`).join("")}
+      </section>`).join("")}
+  `, { wide: true });
+}
+const helpSteps = (...list) => `<ol>${list.map(x => `<li>${x}</li>`).join("")}</ol>`;
+const helpBtn = (label) => `<strong>${label}</strong>`;
+
+function pageHelp() {
+  const S = helpSteps, B = helpBtn;
+  helpPage("Help & FAQ",
+    `Tap a question to see the answer. Still stuck? Ask your clan admin - they can help with anything here.`, [
+    { title: "Signing in", items: [
+      ["I forgot my password. What do I do?", S(
+        `On the sign-in page, tap ${B("Forgot your password? Get a text code")}.`,
+        `Type your phone number, tick the box, and we'll text you a sign-in code.`,
+        `Type the code. You're in! Then go to ${B("Settings")} to choose a new password.`) +
+        `<p>No phone number on your account? Ask your clan admin to give you a temporary password.</p>`],
+      ["Do I have to sign in every time?", `<p>No. The app keeps you signed in for 90 days on each phone or computer. You don't need to tap Sign Out when you're done.</p>`],
+      ["How do I put the app on my phone's Home Screen?", `<p><strong>iPhone or iPad:</strong> open the site in Safari, tap the Share button (the square with an arrow), then ${B("Add to Home Screen")}.</p>
+        <p><strong>Android:</strong> open the site in Chrome, tap the three dots at the top, then ${B("Add to Home screen")} or ${B("Install app")}.</p>
+        <p>Then it opens like any other app.</p>`],
+    ] },
+    { title: "My wishlist", items: [
+      ["How do I add a gift I'd like?", S(
+        `Tap ${B("My Wishlist")} in the menu.`,
+        `Tap ${B("+ Add a Gift Idea")}.`,
+        `Type what it is. You can add notes (size, color), a web link, or a photo - all optional.`,
+        `Tap ${B("Add to My List")}.`)],
+      ["How do I show which gift I want most?", `<p>Your gifts are in order: the top one is your first choice. To move one, <strong>press and hold</strong> it, then drag it up or down and let go.</p>`],
+      ["Will I find out who bought my gifts?", `<p>No - it stays a surprise. You'll never see whether a gift was bought or by whom. Once someone buys one, you just can't change or delete it anymore.</p>`],
+      ["Can I change or remove a gift?", `<p>Yes. On ${B("My Wishlist")}, tap ${B("Edit")} or ${B("Delete")} under the gift - until someone has bought it.</p>`],
+    ] },
+    { title: "My giftee (the person I'm buying for)", items: [
+      ["How do I find out who I'm buying for?", S(
+        `After your clan admin draws names, your dashboard shows ${B("Reveal My Giftee")}.`,
+        `Tap it and watch the short countdown.`,
+        `Your giftee's name appears. Only you can see it.`)],
+      ["How do I see what my giftee wants?", `<p>Tap your giftee's name on your dashboard. Their profile shows what they like, their favorite colors, what <em>not</em> to give them, and their wishlist.</p>`],
+      ["How do I tell the family I bought something?", `<p>On your giftee's wishlist, tap ${B("I Bought This")} under the gift. Others in the event can see it's taken (your giftee can't), so nobody buys the same thing twice.</p>`],
+      ["Can I ask my giftee a question without them knowing it's me?", `<p>Yes. On your giftee's profile, tap the ${B("Message")} button. They'll see it as coming from "your Secret Santa" - never your name.</p>`],
+      ["How do I answer my Secret Santa?", `<p>Go to ${B("My Wishlist")}. Under your gifts, tap ${B("Message My Secret Santa")}. You won't see who they are.</p>`],
+    ] },
+    { title: "Events", items: [
+      ["Where do I see the date, place and details?", `<p>Tap ${B("Events")} in the menu, then ${B("View Event Details")}. You'll see when and where, who's coming, and the dishes people are bringing.</p>`],
+      ["How do I say what food I'm bringing?", S(
+        `Open the event (${B("Events")}, then ${B("View Event Details")}).`,
+        `In "Dishes to bring", tap ${B("Add My Dishes")}.`,
+        `Type each dish and tap ${B("Save")}. You can change it later with ${B("Edit")}.`)],
+      ["I don't see an event my family is talking about.", `<p>You only see events you've been added to. Ask your clan admin to add you.</p>`],
+    ] },
+    { title: "My profile and settings", items: [
+      ["How do I add my photo or change my name?", `<p>Tap ${B("My Profile")} at the top of the menu. Change your photo, the name your family sees, your phone, household, and the things you like, then tap ${B("Save Profile")}.</p>`],
+      ["The words are too small. Can I make them bigger?", `<p>Yes. Go to ${B("Settings")} and tick ${B("Larger text on this device")}. It only changes this phone or computer.</p>`],
+      ["How do I get a notice on my phone when something happens?", S(
+        `Go to ${B("Settings")}.`,
+        `Tap ${B("Turn On Notifications")} and say "Allow".`) +
+        `<p>On an iPhone or iPad, add the app to your Home Screen first (see "Signing in" above), then open it from there.</p>`],
+      ["How do I change my password?", `<p>Go to ${B("Settings")}, type your new password, and tap ${B("Reset Password")}.</p>`],
+      ["I lost my phone. How do I sign it out?", `<p>On another phone or computer, go to ${B("Settings")} and tap ${B("Sign Out Other Devices")}.</p>`],
+      ["How do I join another family's clan?", `<p>Ask that clan's admin for their clan code. Then go to ${B("Settings")}, find "Join another clan", type the code and ask to join. Once they let you in, you can switch between clans at the top of the menu.</p>`],
+    ] },
+  ]);
+}
+
+route(/^\/help$/, pageHelp);
+route(/^\/admin\/tutorials$/, () => {
+  if (FAMILY.role !== "admin") return go("/help");
+  const S = helpSteps, B = helpBtn;
+  helpPage("Admin Tutorials",
+    `Step-by-step help for running your clan. Everything starts from ${B("Manage My Clan")} in the menu.`, [
+    { title: "Getting your family in", items: [
+      ["How do I invite my family?", S(
+        `Go to ${B("Manage My Clan")}. The last card has your clan's registration link and QR code.`,
+        `Tap ${B("Share Registration Link")} to send it by text, WhatsApp or email - or let someone scan the QR code with their phone camera.`,
+        `They make an account. You'll get a notice, and they wait for you.`,
+        `Go to ${B("Members")} and tap ${B("Let In")} beside their name under "Waiting for approval".`)],
+      ["Someone isn't good with phones. Can I make their account for them?", S(
+        `Go to ${B("Members")}.`,
+        `Fill in the "Add a member" card (Display Name, Username, and phone if you have it), then tap ${B("Add Member")}.`,
+        `Write down the username and temporary password it shows you and give them to the person. They'll pick their own password the first time they sign in.`)],
+      ["The registration link got shared with the wrong person.", `<p>On ${B("Manage My Clan")}, tap ${B("Make a New Code")}. The old link and code stop working right away. Share the new one with your family.</p>`],
+      ["How do I make someone else a clan admin too?", `<p>Go to ${B("Members")}, tick the ${B("Admin")} box in their row, and tap that row's ${B("Save")}.</p>`],
+    ] },
+    { title: "Households", items: [
+      ["What is a household and why does it matter?", `<p>A household is people who live together (for example, a couple and their kids). When names are drawn, nobody gets someone from their own household - so you won't just buy for your spouse.</p>`],
+      ["How do I set up households?", S(
+        `Go to ${B("Households")}, type a name (like "Lola's House") and tap ${B("Add Household")}.`,
+        `Go to ${B("Members")}, pick each person's household in their row, and tap ${B("Save")}.`) +
+        `<p>Everyone in an event needs a household before names can be drawn. Members can also pick their own on My Profile.</p>`],
+    ] },
+    { title: "Events and drawing names", items: [
+      ["How do I start an event?", S(
+        `Go to ${B("Manage Events")} and tap ${B("+ Create an Event")}.`,
+        `Give it a name and date. The rest (place, gift amount, last day to add gifts, theme) is optional.`,
+        `Under "Who's joining?", tick everyone taking part.`,
+        `Tap ${B("Create Event")}.`)],
+      ["How do I draw names?", S(
+        `Open the event (from ${B("Manage Events")} or your dashboard).`,
+        `In the Admin card at the bottom, tap ${B("🎲 Draw Names")}.`,
+        `Everyone gets a notice and taps ${B("Reveal My Giftee")} to see who they're buying for.`) +
+        `<p>You'll only see how many names were drawn - never who got whom. That keeps it secret, even from you.</p>`],
+      ["We're all in one room. Can everyone see their name at the same time?", `<p>Yes. When creating or editing the event, tick ${B("Draw names together, live")}. Ask everyone to open the app, then tap ${B("Draw Names")}. Every phone counts down together and shows each person their giftee at the same moment.</p>`],
+      ["Someone needs to be added or removed after names are drawn.", `<p>Open the event and tap ${B("Start Over (Re-Draw Names)")} in the Admin card. Then ${B("Edit Details")} to change who's joining, and draw again. Starting over also erases the event's messages, so nobody's old Secret Santa is given away.</p>`],
+      ["What are codenames?", `<p>If you tick ${B("Use fun codenames instead of real names")}, people see a fun nickname for their giftee instead of the real name. Good for a guessing game at the party.</p>`],
+      ["Can I see everyone's wishlists?", `<p>Yes. Open the event and tap ${B("View Everyone's Wishlists")} in the Admin card.</p>`],
+      ["The event is over. What now?", `<p>Open the event and tap ${B("Archive Event")}. Everyone can still look back at it on the Events page, but nothing can be changed. Use ${B("Delete Event")} only to erase it completely (for example, a test event).</p>`],
+    ] },
+    { title: "Keeping everyone informed", items: [
+      ["How do I post a message to the whole clan?", S(
+        `Go to ${B("Post Announcement")}.`,
+        `Type a title and your message.`,
+        `Leave ${B("Show on Clan Dashboard")} ticked and tap ${B("Post to My Clan")}.`) +
+        `<p>It shows on everyone's dashboard and they get a notice. Untick "Show on Clan Dashboard" later to take it down.</p>`],
+      ["Someone hasn't added any gifts yet.", `<p>If the event has a "Last day to add wishlist gifts", the app reminds people with an empty wishlist each morning, and sends you the list of who's missing.</p>`],
+    ] },
+    { title: "Helping someone", items: [
+      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Reset Password")} in their row, and give them the temporary password it shows.</p>`],
+      ["How do I fix someone's name, phone or household?", `<p>Go to ${B("Members")}, change it in their row, and tap that row's ${B("Save")} (it lights up once something has changed).</p>`],
+    ] },
+    { title: "Clan rules", items: [
+      ["What do the switches on Manage My Clan do?", `<p>They save as soon as you tick them:</p><ul>
+        <li>${B("Everyone can see and buy from every wishlist")} - on: anyone can help buy for anyone. Off: people only see their own giftee's list.</li>
+        <li>${B("Gift cards are allowed on wishlists")} - off: gifts mentioning a gift card are refused.</li>
+        <li>${B("Members can see past events")} - off: members only see events that haven't happened yet.</li>
+        <li>${B("Members can sign in with a texted code")} - off: everyone signs in with a password only.</li></ul>`],
+    ] },
+  ]);
+});
+
 route(/^\/security$/, () => { location.replace("#/settings"); });
 
 // Asked to join a clan with its code, and a clan admin hasn't let them in yet

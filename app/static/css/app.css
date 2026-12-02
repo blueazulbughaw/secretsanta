@@ -113,18 +113,39 @@ nav#sidebar {
   line-height: 1.3; cursor: pointer;
 }
 .nav-link:hover { background: #2c3338; color: #fff; }
-.nav-link.active { background: #2c3338; color: #fff; border-left-color: var(--red); }
+/* The page you're on is a solid red bar; a group whose page is open keeps a red edge */
+.nav-link.active { background: var(--red); color: #fff; border-left-color: #8e2a20; }
+.nav-link.active:hover { background: #a93226; }
+.nav-parent.active { background: #2c3338; border-left-color: var(--red); }
+.nav-parent.active:hover { background: #2c3338; }
 .nav-disabled { color: #5c5f63; cursor: default; }
 .nav-disabled:hover { background: none; color: #5c5f63; }
 .nav-parent { display: flex; align-items: center; justify-content: space-between; }
 .nav-caret { font-size: .7rem; opacity: .8; }
-.nav-children { display: none; }
+/* A group's pages (Manage My Clan, App Admin) sit on a lighter grey band */
+.nav-children { display: none; background: #3c434a; }
 .nav-group.expanded .nav-children { display: block; }
-.nav-child { padding-left: 2.1rem; font-weight: 500; font-size: .8rem; }
-.nav-logout {
-  color: #8c8f94; font-weight: 400; margin-top: auto;
-  border-top: 1px solid #32373c; padding-top: .9rem;
+.nav-child { padding-left: 2.1rem; font-weight: 500; font-size: .8rem; color: #e0e1e3; }
+.nav-child:hover { background: #50575e; }
+/* Settings, Help & FAQ and Sign Out sit together at the foot of the menu */
+.nav-bottom { margin-top: auto; border-top: 1px solid #32373c; padding-top: .3rem; }
+.nav-logout { color: #8c8f94; font-weight: 400; }
+
+/* Help & FAQ / Admin Tutorials: tap a question to open its answer */
+.help-item { border-top: 1px solid #ececec; }
+.help-card h2 + .help-item { border-top: none; }
+.help-item > summary {
+  cursor: pointer; list-style: none; font-weight: 600; min-height: 44px; padding: .6rem 0;
+  display: flex; align-items: center; gap: .6rem;
 }
+.help-item > summary::-webkit-details-marker { display: none; }
+.help-item > summary::after { content: "\25B8"; margin-left: auto; color: var(--red); transition: transform .15s; }
+.help-item[open] > summary::after { transform: rotate(90deg); }
+.help-item[open] > summary { color: var(--red); }
+.help-answer { padding: 0 0 .8rem; line-height: 1.55; }
+.help-answer p { margin: 0 0 .6rem; }
+.help-answer ol, .help-answer ul { margin: 0 0 .6rem; padding-left: 1.4rem; }
+.help-answer li { margin-bottom: .35rem; }
 
 /* Mobile: the sidebar becomes an off-canvas drawer opened by the menu button
    (the collapsed flag is a desktop-only preference, so it's ignored here). */

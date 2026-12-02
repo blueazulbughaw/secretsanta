@@ -106,6 +106,13 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   thread page says which event it is. The event's Messages page shows the two threads as toggles,
   "Message to my Giftee (<name>)" and "Message to my Secret Santa"; opening one closes the
   other, and the one you just sent from stays open. Notifications are links to what they're about.
+- Help: "Help & FAQ" (`/help`, `pageHelp` in app.js, everyone incl. not-in-a-clan) and "Admin
+  Tutorials" (`/admin/tutorials`, last item under Manage My Clan, clan admins only) are
+  tap-to-open question lists written for seniors: plain questions, numbered steps naming the
+  exact button. When a button is renamed or a flow changes, update its answer there too.
+- Sidebar look: the page you're on is a solid red bar; a group's pages (Manage My Clan, App
+  Admin) sit on a lighter grey band. Settings, Help & FAQ and Sign Out sit together at the
+  bottom of the menu (`bottom: true` in NAV).
 - Sidebar order: My Profile (top, above My Dashboard: photo, names, phone, household, about
   me, likes, colors, what not to give) ... Settings (bottom: text size, notifications on this
   device, password + Sign Out Other Devices, join another clan). Both are built by
