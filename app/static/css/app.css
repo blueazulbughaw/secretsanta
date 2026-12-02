@@ -517,6 +517,8 @@ a.notif-card p { margin: .2rem 0; }
 .bubble { max-width: min(75%, 480px); padding: .5rem .75rem; border-radius: var(--radius);
   margin: .3rem 0; font-size: .9rem; }
 .bubble.mine { background: var(--red); color: #fff; margin-left: auto; }
+.bubble { white-space: pre-wrap; overflow-wrap: anywhere; }   /* keep the lines they typed */
+textarea.msg-box { width: 100%; min-height: 6.5rem; resize: vertical; line-height: 1.45; }
 .bubble.theirs { background: #F2F2F2; }
 .card .bubble.theirs { background: #F6EFEE; }
 

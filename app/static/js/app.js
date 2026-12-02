@@ -141,6 +141,13 @@ const archivedBanner = () => alertBox(ARCHIVED_NOTE, true);
 function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; }
 // card: put the whole page in one white card (forms, threads); pages made of
 // several sections build their own cards instead.
+// Message boxes start at 4 lines and grow with what's typed (up to about 12 lines)
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (!t.classList || !t.classList.contains("msg-box")) return;
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight + 2, 320) + "px";
+});
 function render(title, html, { wide = false, card = false } = {}) {
   // Leaving whatever page was listening for a texted code (see startOtpAutofill) -
   // stop listening so it doesn't resolve into a page that no longer has a #code field.
@@ -2834,7 +2841,7 @@ route(/^\/events\/(\d+)\/messages$/, async (id) => {
       ${note && !archived ? `<p class="muted" style="margin-top:0">${note}</p>` : ""}
       <div>${msgs}</div>
       ${archived ? "" : `<label for="in-${key}">Write a message</label>
-      <input id="in-${key}" maxlength="2000">
+      <textarea id="in-${key}" class="msg-box" rows="4" maxlength="2000" placeholder="Type your message here"></textarea>
       <button class="btn btn-primary" data-send="${key}">Send</button>`}</details>`;
   }
   render("Messages", `
@@ -2884,7 +2891,7 @@ async function renderMessageThread(id, key, label) {
     <div>${msgs}</div>
     ${archived ? "" : `
     <label for="msgin">Write a message</label>
-    <input id="msgin" maxlength="2000">
+    <textarea id="msgin" class="msg-box" rows="4" maxlength="2000" placeholder="Type your message here"></textarea>
     <button class="btn btn-primary" id="sendBtn">Send</button>`}
   `, { card: true });
   const sendBtn = document.getElementById("sendBtn");
