@@ -808,3 +808,6 @@ html.large-text { font-size: 21px; }
 .popup-body { text-align: left; margin-bottom: 1rem; }
 .popup-body p { margin: 0 0 .6rem; }
 .popup-body .alert { margin: .4rem 0 .6rem; }
+
+/* Seen by a giftee's Secret Santa: someone else bought this one as an extra gift */
+.wish-extra-gift { font-size: .85rem; white-space: normal; }

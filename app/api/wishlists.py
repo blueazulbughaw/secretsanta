@@ -67,13 +67,42 @@ def _deadline_passed(ev):
     return ev.wishlist_deadline is not None and date.today() > ev.wishlist_deadline
 
 
+def _list_frozen(ev, owner_id):
+    """Why the owner can no longer change (edit, delete or reorder) the gifts already on
+    their list, or None. Two reasons: the clan admin's wishlist deadline has passed, or
+    their own Secret Santa has marked one of their gifts bought - from then on the list
+    holds still, so nothing they change can undo what their Secret Santa already got.
+    (They learn their Secret Santa has started shopping, never which gift.) Before that,
+    a gift bought by someone else can still be changed - that buyer is told instead."""
+    if _deadline_passed(ev):
+        return (f"The last day to change your wishlist was "
+                f"{ev.wishlist_deadline.strftime('%B')} {ev.wishlist_deadline.day}, so it can't be changed anymore.")
+    santa = Assignment.query.filter_by(event_id=ev.id, receiver_id=owner_id).first()
+    if santa and WishlistItem.query.filter_by(event_id=ev.id, user_id=owner_id, is_purchased=True,
+                                              purchased_by=santa.giver_id).first():
+        return ("Your Secret Santa has started shopping, so the gifts on your list can't be "
+                "changed anymore. You can still add new gift ideas.")
+    return None
+
+
+def _my_giftee(event_id):
+    cache = g.setdefault("_giftee_by_event", {})
+    if event_id not in cache:
+        a = Assignment.query.filter_by(event_id=event_id, giver_id=g.user.id).first()
+        cache[event_id] = a.receiver_id if a else None
+    return cache[event_id]
+
+
 def _item_dict(item, include_purchase):
     """Like item.to_dict(), plus (when purchase info is included) whether the
     current viewer is the one who bought it - only the buyer can undo a
-    purchase, everyone else just sees that it's already been claimed."""
+    purchase, everyone else just sees that it's already been claimed - and, for the
+    owner's Secret Santa, whether someone else bought it as an extra gift."""
     d = item.to_dict(include_purchase=include_purchase)
     if include_purchase:
         d["bought_by_me"] = item.purchased_by == g.user.id
+        d["extra_gift"] = (item.is_purchased and item.purchased_by != g.user.id
+                           and _my_giftee(item.event_id) == item.user_id)
     return d
 
 
@@ -103,6 +132,7 @@ def my_wishlist(event_id):
                     "limit": ev.wishlist_limit, "archived": ev.status == "completed",
                     "deadline": ev.wishlist_deadline.isoformat() if ev.wishlist_deadline else None,
                     "deadline_passed": _deadline_passed(ev),
+                    "frozen": _list_frozen(ev, g.user.id),
                     "gift_cards_allowed": Family.query.get(ev.family_id).allow_gift_cards})
 
 
@@ -183,6 +213,9 @@ def reorder_wishlist(event_id):
     err = archived_error(ev)
     if err:
         return err
+    frozen = _list_frozen(ev, g.user.id)
+    if frozen:
+        return jsonify({"error": frozen}), 403
     items = {i.id: i for i in WishlistItem.query.filter_by(event_id=ev.id, user_id=g.user.id).all()}
     ids = json_body().get("item_ids")
     if (not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids)
@@ -222,6 +255,9 @@ def edit_item(item_id):
     err = archived_error(ev)
     if err:
         return err
+    frozen = _list_frozen(ev, g.user.id)
+    if frozen:
+        return jsonify({"error": frozen}), 403
     data = _form_or_json()
     photo = _uploaded_photo()
     name = _item_name(data) if "item_name" in data else item.item_name
@@ -264,6 +300,9 @@ def delete_item(item_id):
     err = archived_error(ev)
     if err:
         return err
+    frozen = _list_frozen(ev, g.user.id)
+    if frozen:
+        return jsonify({"error": frozen}), 403
     _tell_buyer(item, ev, f"removed a gift you bought: \"{item.item_name}\"",
                 "It's no longer on their wishlist. You may want to check with the family.")
     photo = item.photo_path

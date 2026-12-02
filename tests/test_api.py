@@ -560,6 +560,46 @@ def test_wishlist_edit_via_form_replaces_photo_and_locks_when_bought(app, users,
     assert not any("gift you bought" in t for t in bob_titles)
 
 
+def test_a_giftees_list_holds_still_once_their_secret_santa_buys(app, users):
+    from app.models import Assignment, User
+    eid = _drawn_event(users)["id"]
+    bob = users[BOB_USER]
+    bob_id = User.query.filter_by(username=BOB_USER).first().id
+    santa_id = Assignment.query.filter_by(event_id=eid, receiver_id=bob_id).first().giver_id
+    by_id = {User.query.filter_by(username=u).first().id: u for u in (ADMIN_USER, CARA_USER)}
+    santa, other = users[by_id[santa_id]], users[[u for i, u in by_id.items() if i != santa_id][0]]
+    url = f"/api/events/{eid}/wishlists"
+    a = bob.post(url, json={"item_name": "Scarf"}).get_json()["item"]
+    b = bob.post(url, json={"item_name": "Gloves"}).get_json()["item"]
+    c = bob.post(url, json={"item_name": "Hat"}).get_json()["item"]
+
+    # someone who isn't bob's Secret Santa buys one: bob can still change everything
+    assert other.post(f"/api/wishlists/{a['id']}/purchase", json={"purchased": True}).status_code == 200
+    assert bob.get(f"{url}/mine").get_json()["frozen"] is None
+    assert bob.patch(f"/api/wishlists/{a['id']}", json={"item_name": "Red scarf"}).status_code == 200
+    # ...and his Secret Santa sees it was bought by someone else, as an extra gift
+    seen = {i["id"]: i for w in santa.get(f"{url}/clan").get_json() for i in w["items"]}
+    assert seen[a["id"]]["extra_gift"] is True and seen[b["id"]]["extra_gift"] is False
+    # (to anyone else it's just "already bought")
+    assert all(not i["extra_gift"] for w in other.get(f"{url}/clan").get_json() for i in w["items"])
+
+    # his Secret Santa buys one: nothing on bob's list can be changed any more
+    assert santa.post(f"/api/wishlists/{b['id']}/purchase", json={"purchased": True}).status_code == 200
+    seen = {i["id"]: i for w in santa.get(f"{url}/clan").get_json() for i in w["items"]}
+    assert seen[b["id"]]["bought_by_me"] is True and seen[b["id"]]["extra_gift"] is False
+    mine = bob.get(f"{url}/mine").get_json()
+    assert "started shopping" in mine["frozen"]
+    assert all("is_purchased" not in i for i in mine["items"])   # still never which one
+    for r in (bob.patch(f"/api/wishlists/{c['id']}", json={"item_name": "Cap"}),
+              bob.delete(f"/api/wishlists/{c['id']}"),
+              bob.put(f"{url}/order", json={"item_ids": [c["id"], b["id"], a["id"]]})):
+        assert r.status_code == 403 and "started shopping" in r.get_json()["error"]
+    assert bob.post(url, json={"item_name": "Mittens"}).status_code == 201  # new ideas still welcome
+    # undoing the purchase lets the list move again
+    assert santa.post(f"/api/wishlists/{b['id']}/purchase", json={"purchased": False}).status_code == 200
+    assert bob.patch(f"/api/wishlists/{c['id']}", json={"item_name": "Cap"}).status_code == 200
+
+
 def test_events_have_separate_participants_and_can_be_edited(users):
     fam = users["_family"]
     admin, bob = users[ADMIN_USER], users[BOB_USER]
@@ -2242,7 +2282,7 @@ def test_wishlist_deadline_closes_adding_and_drives_daily_reminders(app, users):
     [report] = mine(admin, "wishlist_report")
     assert report["title"].startswith("1 person has") and report["body"].endswith("Ana")
 
-    # past the deadline: no reminders, and no new gifts (editing what's there still works)
+    # past the deadline: no reminders, no new gifts, and what's there can't be changed
     later = date.today() + timedelta(days=4)
     assert send_daily_reminders(today=later) == (0, 0)
     admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": (date.today() - timedelta(days=1)).isoformat()})
@@ -2250,7 +2290,10 @@ def test_wishlist_deadline_closes_adding_and_drives_daily_reminders(app, users):
     assert r.status_code == 400 and "last day to add gifts" in r.get_json()["error"]
     assert cara.get(f"/api/events/{eid}/wishlists/mine").get_json()["deadline_passed"] is True
     book = cara.get(f"/api/events/{eid}/wishlists/mine").get_json()["items"][0]
-    assert cara.patch(f"/api/wishlists/{book['id']}", json={"item_name": "Big Book"}).status_code == 200
+    r = cara.patch(f"/api/wishlists/{book['id']}", json={"item_name": "Big Book"})
+    assert r.status_code == 403 and "last day to change your wishlist" in r.get_json()["error"]
+    assert cara.delete(f"/api/wishlists/{book['id']}").status_code == 403
+    assert cara.get(f"/api/events/{eid}/wishlists/mine").get_json()["frozen"]
     # cleared, there's no deadline at all
     admin.patch(f"/api/events/{eid}", json={"wishlist_deadline": ""})
     assert cara.post(f"/api/events/{eid}/wishlists", json={"item_name": "Pen"}).status_code == 201

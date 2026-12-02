@@ -508,9 +508,11 @@ function clanWishCard(item, index, readOnly = false) {
   let footer = "";
   if (item.is_purchased === undefined) footer = "";
   else if (readOnly) footer = item.is_purchased
-    ? `<span class="tag-bought">${item.bought_by_me ? "✓ Bought by you" : "✓ Already bought"}</span>` : "";
+    ? (item.extra_gift ? `<span class="muted wish-extra-gift">✓ Someone bought this as an additional gift for your giftee.</span>`
+      : `<span class="tag-bought">${item.bought_by_me ? "✓ Bought by you" : "✓ Already bought"}</span>`) : "";
   else if (!item.is_purchased) footer = `<button class="btn btn-green" data-buy="${item.id}" data-purchased="1">I Bought This</button>`;
   else if (item.bought_by_me) footer = `<span class="tag-bought">✓ Bought by you</span><button class="btn btn-quiet" data-buy="${item.id}" data-purchased="0">Undo</button>`;
+  else if (item.extra_gift) footer = `<span class="muted wish-extra-gift">✓ Someone bought this as an additional gift for your giftee.</span>`;
   else footer = `<span class="tag-bought">✓ Already bought</span>`;
   return `<article class="wish-card ${item.is_purchased ? "bought" : ""}">
     ${wishCardBody(item, index + 1)}
@@ -1805,7 +1807,7 @@ function pageHelp() {
       ["How do I see what my giftee wants?", `<p>Tap your giftee's name on your dashboard. Their profile shows what they like, their favorite colors, what <em>not</em> to give them, and their wishlist.</p>`],
       ["Why can't I see everyone's wishlist?", `<p>It depends on your clan. Your clan admin decides whether everyone can see every wishlist, or only the one for the person you're buying for. If you only see your giftee's list, that's the clan's choice - nothing is wrong.</p>`],
       ["How do I tell the family I bought something?", `<p>On your giftee's wishlist, tap ${B("I Bought This")} under the gift. Others in the event can see it's taken (your giftee can't), so nobody buys the same thing twice.</p>`],
-      ["What if they change a gift after I bought it?", `<p>To keep the surprise, nobody is ever told their gift was bought, so they can still change or remove it. If they do, you get a notification saying what changed, so you can decide whether to swap what you got.</p>`],
+      ["What if they change a gift after I bought it?", `<p>Once their Secret Santa buys something, or the last day for wishlists has passed, their list can't be changed anymore. Before that, if you bought something extra for them and they change or remove it, you get a notification saying what changed, so you can decide whether to swap what you got.</p>`],
       ["Can I ask my giftee a question without them knowing it's me?", `<p>Yes. On your giftee's profile, tap the ${B("Message")} button. They'll see it as coming from "your Secret Santa" - never your name.</p>`],
       ["How do I answer my Secret Santa?", `<p>Go to ${B("My Wishlist")}. Under your gifts, tap ${B("Message My Secret Santa")}. You won't see who they are.</p>`],
     ] },
@@ -2589,7 +2591,7 @@ route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
       <p class="muted" style="margin:0">${d.items.length} of ${d.limit} gifts${full && !d.archived ? " — your list is full" : ""}</p>
       ${full || closed ? "" : `<button class="btn btn-primary" style="width:auto;margin:0" id="newWishBtn">+ Add a Gift Idea</button>`}
     </div>
-    ${d.items.length > 1 && !d.archived ? `<p class="muted" style="margin-top:0">Press and hold a gift, then drag it to change its priority. The gift at the top is the one you want most.</p>` : ""}
+    ${d.items.length > 1 && !d.archived && !d.frozen ? `<p class="muted" style="margin-top:0">Press and hold a gift, then drag it to change its priority. The gift at the top is the one you want most.</p>` : ""}
     ${d.items.length
       ? `<div class="wish-grid" id="myWishGrid"></div>`
       : `<div class="card"><p class="muted" style="margin:0">${closed ? "Your list is empty." : "Your list is empty. Add your first gift idea!"}</p></div>`}
@@ -2602,8 +2604,8 @@ route(/^\/events\/(\d+)\/wishlist$/, async (id) => {
   `);
   const grid = document.getElementById("myWishGrid");
   if (grid) {
-    d.items.forEach((i, n) => grid.append(myWishCard(i, id, n + 1, d.archived)));
-    if (d.items.length > 1 && !d.archived) enableLongPressReorder(grid, async (order) => {
+    d.items.forEach((i, n) => grid.append(myWishCard(i, id, n + 1, d.archived || !!d.frozen)));
+    if (d.items.length > 1 && !d.archived && !d.frozen) enableLongPressReorder(grid, async (order) => {
       grid.querySelectorAll(".wish-priority").forEach((el, n) => { el.textContent = `Priority ${n + 1}`; });
       try {
         await api.put(`/events/${id}/wishlists/order`, { item_ids: order.map(Number) });
@@ -2620,9 +2622,10 @@ function wishRulesNote(d) {
   const notes = [];
   if (d.deadline) {
     notes.push(d.deadline_passed
-      ? `The last day to add gifts was ${esc(fmtEventDate(d.deadline))}. You can still change the gifts already on your list.`
-      : `Please add your gifts by <strong>${esc(fmtEventDate(d.deadline))}</strong>.`);
+      ? `The last day to add or change gifts was ${esc(fmtEventDate(d.deadline))}. Your list can't be changed anymore.`
+      : `Please add your gifts by <strong>${esc(fmtEventDate(d.deadline))}</strong>. After that, your list can't be changed.`);
   }
+  if (d.frozen && !d.deadline_passed) notes.push(esc(d.frozen));
   if (!d.gift_cards_allowed) notes.push("No gift cards, please. Your clan admin asked for real gifts this time.");
   return notes.length ? `<div class="alert alert-info">${notes.join("<br>")}</div>` : "";
 }
@@ -2715,6 +2718,7 @@ route(/^\/events\/(\d+)\/wishlist\/(\d+)\/edit$/, async (id, itemId) => {
   if (d.archived) return wishFormBlocked(id, "This event is archived, so wishlists are view-only.");
   const item = d.items.find(i => i.id === Number(itemId));
   if (!item) return wishFormBlocked(id, "We couldn't find that gift idea.");
+  if (d.frozen) return wishFormBlocked(id, d.frozen);
   renderWishForm(id, d, item);
 });
 

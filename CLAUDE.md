@@ -70,6 +70,12 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   exactly like any other (changed at the user's request - the old "can't edit, it's been
   bought" message spoiled the surprise), and the buyer gets a notification saying what
   changed or that it was removed (`_tell_buyer` in api/wishlists.py; codename-safe).
+  The list then holds still (`_list_frozen`: no edit, delete or reorder; adding new ideas is
+  still fine until the deadline) once EITHER the wishlist deadline has passed OR their own
+  Secret Santa has marked one of their gifts bought - the owner is told "Your Secret Santa
+  has started shopping", never which gift. The Secret Santa sees a gift someone else bought
+  as "Someone bought this as an additional gift for your giftee." (`extra_gift`); one they
+  bought themselves says "Bought by you".
 - Assignment secrecy: admins see counts only, never who drew whom.
 - UI: persistent left sidebar nav (hamburger drawer on mobile), desktop-web density
   throughout (base font ~17px, buttons/inputs ~44px tall, 8px radius) — not oversized
@@ -286,7 +292,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   push) linked to Add a Gift Idea; the app shows an unread nudge as a popup
   (`showNudgePopup`, from refreshBadge - on boot, clan switch and when the app comes back
   into view). Purged with the event / the account.
-- Wishlist deadline (`events.wishlist_deadline`, optional): no new gifts after it; until then cron runs
+- Wishlist deadline (`events.wishlist_deadline`, optional): no new gifts or changes after it; until then cron runs
   `flask send-reminders` each morning - a reminder to everyone with an empty wishlist, a list of
   them to the clan admins (services/reminder_service.py).
 - Giftee reveal: nobody sees their giftee's name until they've watched the 15-second countdown on
