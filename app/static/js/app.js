@@ -537,19 +537,17 @@ function wireBuyButtons() {
 }
 
 // My Wishlist card (own items): small photo, name/priority, description, link
-// last, then Edit/Delete at the bottom - or a plain sentence once the item is
-// locked (someone bought it). The locked flag is all the owner ever learns.
+// last, then Edit/Delete at the bottom. Bought or not looks exactly the same here -
+// the owner never learns a gift was bought (the buyer is told if it changes).
 function myWishCard(item, eventId, rank, readOnly = false) {
   const footer = readOnly ? ""
-    : item.locked
-    ? `<span class="muted wish-locked-msg">Cannot edit this item as it has already been bought.</span>`
     : `<button class="btn btn-secondary" data-edit>Edit</button>
        <button class="btn btn-quiet" data-del>Delete</button>`;
   const card = h(`<article class="wish-card" data-id="${item.id}">
     ${wishCardBody(item, rank)}
     ${footer ? `<div class="wish-card-actions">${footer}</div>` : ""}
   </article>`).firstElementChild;
-  if (!readOnly && !item.locked) {
+  if (!readOnly) {
     card.querySelector("[data-edit]").onclick = () => go(`/events/${eventId}/wishlist/${item.id}/edit`);
     card.querySelector("[data-del]").onclick = async () => {
       if (!confirm("Remove this gift from your list?")) return;
@@ -1807,6 +1805,7 @@ function pageHelp() {
       ["How do I see what my giftee wants?", `<p>Tap your giftee's name on your dashboard. Their profile shows what they like, their favorite colors, what <em>not</em> to give them, and their wishlist.</p>`],
       ["Why can't I see everyone's wishlist?", `<p>It depends on your clan. Your clan admin decides whether everyone can see every wishlist, or only the one for the person you're buying for. If you only see your giftee's list, that's the clan's choice - nothing is wrong.</p>`],
       ["How do I tell the family I bought something?", `<p>On your giftee's wishlist, tap ${B("I Bought This")} under the gift. Others in the event can see it's taken (your giftee can't), so nobody buys the same thing twice.</p>`],
+      ["What if they change a gift after I bought it?", `<p>To keep the surprise, nobody is ever told their gift was bought, so they can still change or remove it. If they do, you get a notification saying what changed, so you can decide whether to swap what you got.</p>`],
       ["Can I ask my giftee a question without them knowing it's me?", `<p>Yes. On your giftee's profile, tap the ${B("Message")} button. They'll see it as coming from "your Secret Santa" - never your name.</p>`],
       ["How do I answer my Secret Santa?", `<p>Go to ${B("My Wishlist")}. Under your gifts, tap ${B("Message My Secret Santa")}. You won't see who they are.</p>`],
     ] },
@@ -2716,7 +2715,6 @@ route(/^\/events\/(\d+)\/wishlist\/(\d+)\/edit$/, async (id, itemId) => {
   if (d.archived) return wishFormBlocked(id, "This event is archived, so wishlists are view-only.");
   const item = d.items.find(i => i.id === Number(itemId));
   if (!item) return wishFormBlocked(id, "We couldn't find that gift idea.");
-  if (item.locked) return wishFormBlocked(id, "Cannot edit this item as it has already been bought.");
   renderWishForm(id, d, item);
 });
 

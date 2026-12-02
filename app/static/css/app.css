@@ -308,7 +308,7 @@ input:focus, textarea:focus, select:focus {
 
 /* Wishlist/announcement photo thumbnail + table-cell wrap overrides.
    table.data defaults to overflow:hidden/single-line (right for inputs),
-   but the locked-item message and announcement bodies are plain wrapping
+   but announcement bodies are plain wrapping
    text, so they need it switched back on. */
 .wish-thumb {
   width: 28px; height: 28px; border-radius: 6px; object-fit: cover;
@@ -323,7 +323,6 @@ button.wish-thumb-btn .wish-thumb { display: block; }
 .wish-meta { font-size: .8rem; color: var(--muted); overflow: visible; white-space: normal; }
 .tag-bought { background: var(--green); color:#fff; border-radius: 999px;
   padding: .15rem .55rem; font-size: .72rem; font-weight: 700; }
-.wish-locked-msg { overflow: visible; white-space: normal; font-size: .82rem; }
 table.data td.wrap-cell { overflow: visible; white-space: normal; }
 
 /* My Wishlist cards: photo + name/priority, description, link last, then

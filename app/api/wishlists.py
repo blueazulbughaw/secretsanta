@@ -194,6 +194,24 @@ def reorder_wishlist(event_id):
     return jsonify({"ok": True})
 
 
+def _tell_buyer(item, ev, what, body):
+    """The owner can still edit or delete a gift someone already bought - refusing would
+    tell them it was bought and spoil the surprise - so the buyer is told instead."""
+    if not item.is_purchased or not item.purchased_by:
+        return
+    owner = db.session.get(User, item.user_id)
+    who = (owner.display_name or owner.full_name or owner.username) if owner else "Someone"
+    link = f"/events/{ev.id}/clan/{item.user_id}"
+    if ev.use_codenames:  # a real name or their profile would give the codename away
+        mine = EventParticipant.query.filter_by(event_id=ev.id, user_id=item.user_id).first()
+        who = mine.codename if mine and mine.codename else "Someone"
+        is_giver = Assignment.query.filter_by(event_id=ev.id, giver_id=item.purchased_by,
+                                              receiver_id=item.user_id).first()
+        link = f"/events/{ev.id}/my-person" if is_giver else f"/events/{ev.id}"
+    notify(item.purchased_by, "wishlist", f"{who} {what}"[:200], body[:500],
+           link_path=link, family_id=ev.family_id, event_id=ev.id)
+
+
 @bp.patch("/wishlists/<int:item_id>")
 @require_auth
 def edit_item(item_id):
@@ -204,8 +222,6 @@ def edit_item(item_id):
     err = archived_error(ev)
     if err:
         return err
-    if item.is_purchased:
-        return jsonify({"error": "This gift has already been claimed and can't be changed anymore."}), 403
     data = _form_or_json()
     photo = _uploaded_photo()
     name = _item_name(data) if "item_name" in data else item.item_name
@@ -225,8 +241,15 @@ def edit_item(item_id):
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         old_photo, item.photo_path = item.photo_path, new_photo
+    before = item.item_name
+    changed = (name, description, link_url, price) != (item.item_name, item.description,
+                                                        item.link_url, item.price_estimate) or photo
     item.item_name, item.description, item.link_url, item.price_estimate = name, description, link_url, price
     db.session.commit()
+    if changed:
+        _tell_buyer(item, ev, f"changed a gift you bought: \"{before}\"",
+                    f"It now says: \"{name}\"" + (f" - {description}" if description else "")
+                    + ". Take a look in case you need to change what you got.")
     remove_photo(old_photo)  # replaced - drop the old file so uploads don't pile up
     return jsonify({"ok": True, "item": item.to_dict()})
 
@@ -237,11 +260,12 @@ def delete_item(item_id):
     item = WishlistItem.query.get_or_404(item_id)
     if item.user_id != g.user.id:
         return jsonify({"error": "You can only edit your own list."}), 403
-    err = archived_error(Event.query.get(item.event_id))
+    ev = Event.query.get(item.event_id)
+    err = archived_error(ev)
     if err:
         return err
-    if item.is_purchased:
-        return jsonify({"error": "This gift has already been claimed and can't be removed anymore."}), 403
+    _tell_buyer(item, ev, f"removed a gift you bought: \"{item.item_name}\"",
+                "It's no longer on their wishlist. You may want to check with the family.")
     photo = item.photo_path
     db.session.delete(item)
     db.session.commit()

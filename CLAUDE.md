@@ -65,9 +65,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   (`families.open_wishlists`, default on): then a member sees and buys only from their
   giftee's list (`_visible_owners` in api/wishlists.py; others' entries come back as
   `wishlist_hidden`) - clan admins too on My Clan; only the admin-only View
-  Everyone's Wishlists still shows (and lets them buy from) every list. Once purchased, an item is locked:
-  the owner can no longer edit or delete it (they just lose the delete control — the
-  `locked` flag on `WishlistItem.to_dict()` is the only signal that ever reaches them).
+  Everyone's Wishlists still shows (and lets them buy from) every list. Nothing ever tells
+  the owner a gift was bought - not even a lock: they can still edit or delete a bought gift
+  exactly like any other (changed at the user's request - the old "can't edit, it's been
+  bought" message spoiled the surprise), and the buyer gets a notification saying what
+  changed or that it was removed (`_tell_buyer` in api/wishlists.py; codename-safe).
 - Assignment secrecy: admins see counts only, never who drew whom.
 - UI: persistent left sidebar nav (hamburger drawer on mobile), desktop-web density
   throughout (base font ~17px, buttons/inputs ~44px tall, 8px radius) — not oversized

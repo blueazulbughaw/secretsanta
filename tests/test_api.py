@@ -542,10 +542,22 @@ def test_wishlist_edit_via_form_replaces_photo_and_locks_when_bought(app, users,
     assert bob.patch(f"/api/wishlists/{item['id']}", data={"item_name": "  "},
                      content_type="multipart/form-data").status_code == 400
 
-    # once someone buys it, the owner can no longer edit or delete it
-    assert users[ADMIN_USER].post(f"/api/wishlists/{item['id']}/purchase").status_code == 200
-    assert bob.patch(f"/api/wishlists/{item['id']}", json={"item_name": "x"}).status_code == 403
-    assert bob.delete(f"/api/wishlists/{item['id']}").status_code == 403
+    # once someone buys it, nothing tells the owner: they can still edit and delete it
+    # (no "locked" flag), and the buyer is notified of each change instead
+    admin = users[ADMIN_USER]
+    assert admin.post(f"/api/wishlists/{item['id']}/purchase").status_code == 200
+    mine = bob.get(f"/api/events/{ev['id']}/wishlists/mine").get_json()
+    assert all("locked" not in i and "is_purchased" not in i for i in mine["items"])
+    r = bob.patch(f"/api/wishlists/{item['id']}", json={"item_name": "Red slippers"})
+    assert r.status_code == 200 and "locked" not in r.get_json()["item"]
+    titles = [n["title"] for n in admin.get("/api/notifications").get_json()["items"]]
+    assert any('changed a gift you bought: "Warm slippers"' in t for t in titles)
+    assert bob.delete(f"/api/wishlists/{item['id']}").status_code == 200
+    titles = [n["title"] for n in admin.get("/api/notifications").get_json()["items"]]
+    assert any('removed a gift you bought: "Red slippers"' in t for t in titles)
+    # an unbought gift's edits notify nobody
+    bob_titles = [n["title"] for n in bob.get("/api/notifications").get_json()["items"]]
+    assert not any("gift you bought" in t for t in bob_titles)
 
 
 def test_events_have_separate_participants_and_can_be_edited(users):
