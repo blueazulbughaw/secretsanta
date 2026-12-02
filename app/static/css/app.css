@@ -803,3 +803,7 @@ html.large-text { font-size: 21px; }
 .popup-card p { margin: 0 0 1.1rem; line-height: 1.5; }
 .popup-card .btn { width: 100%; margin: 0 0 .5rem; }
 .popup-icon { font-size: 2.6rem; line-height: 1; }
+.popup-confirm { max-width: 440px; }
+.popup-body { text-align: left; margin-bottom: 1rem; }
+.popup-body p { margin: 0 0 .6rem; }
+.popup-body .alert { margin: .4rem 0 .6rem; }

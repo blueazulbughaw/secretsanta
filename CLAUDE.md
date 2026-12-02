@@ -245,6 +245,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   stay and show under "Not in any clan") and delete an account (DELETE /app-admin/users/:id
   - from every clan, refused while they're in a drawn event or are a clan's only admin).
 - Wording: always say "event". Never "gift exchange" (user-facing text, errors, docs).
+- Draw Names and Start Over each ask first in a popup (`confirmDialog` in app.js, Cancel is
+  focused so a stray tap/Enter cancels): Draw Names lists who's joining and, in a yellow box,
+  clan members NOT in the event yet ("Draw Names Anyway"); Start Over says it deletes the draw
+  and the event's messages and asks "Are you sure?" ("Yes, Delete the Draw"). Use
+  confirmDialog for other big, hard-to-undo actions too.
 - There is no separate admin page for a single event. The event page (`/events/:id`) is the
   one place: for clan admins it ends with an Admin card (Draw Names / Start Over (Re-Draw
   Names), Archive Event, View Everyone's Wishlists, Delete Event). Event cards on

@@ -677,6 +677,28 @@ async function refreshBadge() {
     if (nudge) showNudgePopup(nudge);
   } catch (_) {}
 }
+// A plain "are you sure?" popup for big, hard-to-undo actions (instead of the browser's tiny
+// confirm box): a title, a few lines, a red action button and Cancel. Resolves true/false.
+function confirmDialog({ title, html, okLabel = "Yes", cancelLabel = "Cancel" }) {
+  return new Promise(resolve => {
+    const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="popup-card popup-confirm">
+        <h2 id="confirmTitle">${esc(title)}</h2>
+        <div class="popup-body">${html}</div>
+        <button class="btn btn-primary" data-ok>${esc(okLabel)}</button>
+        <button class="btn btn-outline" data-cancel>${esc(cancelLabel)}</button>
+      </div></div>`).firstElementChild;
+    const done = (v) => { box.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") done(false); };
+    document.addEventListener("keydown", onKey);
+    box.querySelector("[data-ok]").onclick = () => done(true);
+    box.querySelector("[data-cancel]").onclick = () => done(false);
+    box.onclick = (e) => { if (e.target === box) done(false); };
+    document.body.append(box);
+    box.querySelector("[data-cancel]").focus();   // a stray Enter/tap-through cancels
+  });
+}
+
 // A clan admin's "please add to your wishlist" nudge pops up over whatever page is open
 // (it also arrives as a phone notification). Either button marks it read.
 let nudgeShowing = false;
@@ -2274,7 +2296,24 @@ route(/^\/events\/(\d+)$/, async (id) => {
   if (deleteEventBtn) deleteEventBtn.onclick = () => deleteEvent(ev, () => go("/admin/events"));
   const drawBtn = document.getElementById("drawBtn");
   if (drawBtn) drawBtn.onclick = async () => {
-    if (ev.live_draw && !confirm("Live draw: everyone with the app open sees the countdown now, and their giftee in 20 seconds. Is everyone ready?")) return;
+    // Before drawing: who's in, and who in the clan is NOT in this event yet
+    let joiningNames = [], left = [];
+    try {
+      const parts = await api.get(`/events/${id}/participants`);   // every clan member, ticked or not
+      const names = (want) => parts.filter(p => p.is_participating === want)
+        .map(p => p.user.display_name || p.user.full_name).sort((a, b) => a.localeCompare(b));
+      joiningNames = names(true); left = names(false);
+    } catch (e) { return showError(e); }
+    const ok = await confirmDialog({
+      title: "Draw names now?",
+      html: `<p><strong>${joiningNames.length} ${joiningNames.length === 1 ? "person is" : "people are"} joining:</strong> ${esc(joiningNames.join(", "))}</p>
+        ${left.length ? `<div class="alert alert-info" style="text-align:left"><strong>Not in this event yet:</strong> ${esc(left.join(", "))}.<br>
+          To include them, tap Cancel, then Edit Details and tick them under "Who's joining?".</div>`
+          : `<p class="muted">Everyone in the clan is included.</p>`}
+        ${ev.live_draw ? `<p><strong>Live draw:</strong> everyone with the app open sees the countdown now, and their giftee in 20 seconds. Is everyone ready?</p>` : ""}`,
+      okLabel: left.length ? "Draw Names Anyway" : "Yes, Draw Names",
+    });
+    if (!ok) return;
     try {
       const r = await api.post(`/events/${id}/assignments/generate`);
       if (ev.live_draw) { checkLiveDraw(); return; }
@@ -2286,7 +2325,14 @@ route(/^\/events\/(\d+)$/, async (id) => {
   };
   const rerollBtn = document.getElementById("rerollBtn");
   if (rerollBtn) rerollBtn.onclick = async () => {
-    if (!confirm("This erases everyone's matches, and the Secret Santa messages for this event, so you can draw again. Continue?")) return;
+    const ok = await confirmDialog({
+      title: "Delete this draw?",
+      html: `<p>This <strong>deletes the names already drawn</strong> for ${esc(ev.name)} - everyone loses their giftee - and erases this event's Secret Santa messages.</p>
+        <p>You'll need to draw names again, and everyone will get a new giftee. This can't be undone.</p>
+        <p><strong>Are you sure?</strong></p>`,
+      okLabel: "Yes, Delete the Draw",
+    });
+    if (!ok) return;
     try { await api.del(`/events/${id}/assignments`); navigate(); }
     catch (e) { showError(e); }
   };
