@@ -188,6 +188,19 @@ CREATE TABLE event_dishes (
   INDEX idx_dishes_event_user (event_id, user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Gifts refused for mentioning a gift card (clan rule off), shown to the clan admins
+CREATE TABLE gift_card_attempts (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id   BIGINT UNSIGNED NOT NULL,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  typed      VARCHAR(500) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_gca_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_gca_user  FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE CASCADE,
+  INDEX idx_gca_event (event_id),
+  INDEX idx_gca_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ------------------------------------------------------------
 -- EVENT_PARTICIPANTS — who is in this specific exchange.
 -- Admin checks boxes; codename generated if event.use_codenames.
@@ -199,6 +212,7 @@ CREATE TABLE event_participants (
   codename         VARCHAR(60) NULL,           -- "Jolly Penguin" etc.
   is_participating TINYINT(1) NOT NULL DEFAULT 1,
   opted_out_at     DATETIME NULL,
+  nudged_at        DATETIME NULL,              -- last "add to your wishlist" nudge from a clan admin
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_ep_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
   CONSTRAINT fk_ep_user  FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE CASCADE,

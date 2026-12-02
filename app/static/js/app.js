@@ -673,7 +673,34 @@ async function refreshBadge() {
     const n = await api.get(notifUrl());
     $badge.hidden = n.unread === 0;
     $badge.textContent = n.unread;
+    const nudge = n.items.find(i => i.type === "nudge" && !i.is_read);
+    if (nudge) showNudgePopup(nudge);
   } catch (_) {}
+}
+// A clan admin's "please add to your wishlist" nudge pops up over whatever page is open
+// (it also arrives as a phone notification). Either button marks it read.
+let nudgeShowing = false;
+function showNudgePopup(n) {
+  if (nudgeShowing) return;
+  nudgeShowing = true;
+  const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="nudgeTitle">
+    <div class="popup-card">
+      <div class="popup-icon">🎁</div>
+      <h2 id="nudgeTitle">${esc(n.title)}</h2>
+      <p>${esc(n.body || "")}</p>
+      <button class="btn btn-primary" data-go>Add a Gift Idea</button>
+      <button class="btn btn-quiet" data-later>Later</button>
+    </div></div>`).firstElementChild;
+  document.body.append(box);
+  const close = async (to) => {
+    box.remove(); nudgeShowing = false;
+    try { await api.post(`/notifications/${n.id}/read`); } catch (_) {}
+    if (to) go(to);
+    refreshBadge();
+  };
+  box.querySelector("[data-go]").onclick = () => close(n.link_path || "/wishlist");
+  box.querySelector("[data-later]").onclick = () => close(null);
+  box.querySelector("[data-go]").focus();
 }
 
 // ---------- router ----------
@@ -1749,6 +1776,7 @@ function pageHelp() {
         `Tap it and watch the short countdown.`,
         `Your giftee's name appears. Only you can see it.`)],
       ["How do I see what my giftee wants?", `<p>Tap your giftee's name on your dashboard. Their profile shows what they like, their favorite colors, what <em>not</em> to give them, and their wishlist.</p>`],
+      ["Why can't I see everyone's wishlist?", `<p>It depends on your clan. Your clan admin decides whether everyone can see every wishlist, or only the one for the person you're buying for. If you only see your giftee's list, that's the clan's choice - nothing is wrong.</p>`],
       ["How do I tell the family I bought something?", `<p>On your giftee's wishlist, tap ${B("I Bought This")} under the gift. Others in the event can see it's taken (your giftee can't), so nobody buys the same thing twice.</p>`],
       ["Can I ask my giftee a question without them knowing it's me?", `<p>Yes. On your giftee's profile, tap the ${B("Message")} button. They'll see it as coming from "your Secret Santa" - never your name.</p>`],
       ["How do I answer my Secret Santa?", `<p>Go to ${B("My Wishlist")}. Under your gifts, tap ${B("Message My Secret Santa")}. You won't see who they are.</p>`],
@@ -1815,7 +1843,11 @@ route(/^\/admin\/tutorials$/, () => {
       ["We're all in one room. Can everyone see their name at the same time?", `<p>Yes. When creating or editing the event, tick ${B("Draw names together, live")}. Ask everyone to open the app, then tap ${B("Draw Names")}. Every phone counts down together and shows each person their giftee at the same moment.</p>`],
       ["Someone needs to be added or removed after names are drawn.", `<p>Open the event and tap ${B("Start Over (Re-Draw Names)")} in the Admin card. Then ${B("Edit Details")} to change who's joining, and draw again. Starting over also erases the event's messages, so nobody's old Secret Santa is given away.</p>`],
       ["What are codenames?", `<p>If you tick ${B("Use fun codenames instead of real names")}, people see a fun nickname for their giftee instead of the real name. Good for a guessing game at the party.</p>`],
-      ["Can I see everyone's wishlists?", `<p>Yes. Open the event and tap ${B("View Everyone's Wishlists")} in the Admin card.</p>`],
+      ["Can I see everyone's wishlists?", `<p>Yes. Open the event and tap ${B("View Everyone's Wishlists")} in the Admin card. You always see every list there.</p>`],
+      ["Who can see whose wishlist?", `<p>You decide. On ${B("Manage My Clan")}, the Clan rules switch ${B("Everyone can see and buy from every wishlist")}:</p><ul>
+        <li><strong>On</strong> (the usual): everyone in an event can see every wishlist and help buy, so the family can share gifts.</li>
+        <li><strong>Off</strong>: each person only sees the wishlist of the person they're buying for. Other people's lists are hidden from them.</li></ul>
+        <p>Either way, nobody ever sees whether their own gifts were bought.</p>`],
       ["The event is over. What now?", `<p>Open the event and tap ${B("Archive Event")}. Everyone can still look back at it on the Events page, but nothing can be changed. Use ${B("Delete Event")} only to erase it completely (for example, a test event).</p>`],
     ] },
     { title: "Keeping everyone informed", items: [
@@ -2324,7 +2356,11 @@ async function checkLiveDraw() {
   }
   liveTimer = setTimeout(checkLiveDraw, watching ? 2500 : 30000);
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkLiveDraw(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  checkLiveDraw();
+  if (ME && ME.authenticated) refreshBadge();   // also brings up a waiting nudge
+});
 
 async function startLiveReveal(eventId, endAt) {
   if (LIVE_OPEN.has(eventId)) return;
@@ -3500,6 +3536,60 @@ route(/^\/admin\/events$/, async () => {
 });
 
 // Add / edit share one form; `ev` is null when creating.
+// The clan admin's report under the event form: who still has no gifts (with a Nudge
+// button and when they were last nudged) and who tried to add a gift card.
+function fmtWhen(iso) {
+  return new Date(iso + "Z").toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+async function mountEventReport(ev) {
+  const holder = h(`<div class="event-report"></div>`).firstElementChild;
+  $app.append(holder);
+  let r;
+  try { r = await api.get(`/events/${ev.id}/report`); } catch (_) { return; }
+  const nudgeCell = (p) => `
+    <span class="table-actions nudge-cell">
+      <button class="btn btn-primary btn-row" data-nudge="${p.user_id}" data-name="${esc(p.name)}">${p.nudged_at ? "Nudge Again" : "Nudge"}</button>
+      <span class="muted nudge-status">${p.nudged_at ? `Nudge sent ${esc(fmtWhen(p.nudged_at))}` : ""}</span>
+    </span>`;
+  holder.innerHTML = `
+    <section class="card report-card">
+      <h2>No gifts on their wishlist yet</h2>
+      <p class="muted" style="margin-top:0">People joining this event who haven't added anything. Tap Nudge to send them a reminder - it pops up on their phone.</p>
+      ${r.no_wishlist.length ? `
+      <div class="table-wrap"><table class="data">
+        <colgroup><col style="width:32%"><col style="width:26%"><col style="width:42%"></colgroup>
+        <thead><tr><th>Name</th><th>Household</th><th></th></tr></thead>
+        <tbody>${r.no_wishlist.map(p => `<tr>
+          <td data-label="Name">${esc(p.name)}</td>
+          <td data-label="Household">${esc(p.household) || `<span class="muted">—</span>`}</td>
+          <td>${nudgeCell(p)}</td></tr>`).join("")}</tbody>
+      </table></div>` : `<p class="muted">🎉 Everyone has added at least one gift.</p>`}
+    </section>
+    <section class="card report-card">
+      <h2>Tried to add a gift card</h2>
+      <p class="muted" style="margin-top:0">Gifts that were turned away because your clan doesn't allow gift cards.</p>
+      ${r.gift_card_attempts.length ? `
+      <div class="table-wrap"><table class="data">
+        <colgroup><col style="width:24%"><col style="width:22%"><col style="width:36%"><col style="width:18%"></colgroup>
+        <thead><tr><th>Name</th><th>Household</th><th>What they typed</th><th>When</th></tr></thead>
+        <tbody>${r.gift_card_attempts.map(a => `<tr>
+          <td data-label="Name">${esc(a.name)}</td>
+          <td data-label="Household">${esc(a.household) || `<span class="muted">—</span>`}</td>
+          <td data-label="What they typed">${esc(a.typed)}</td>
+          <td data-label="When">${esc(fmtWhen(a.at))}</td></tr>`).join("")}</tbody>
+      </table></div>` : `<p class="muted">Nobody has tried to add a gift card.</p>`}
+    </section>`;
+  holder.querySelectorAll("[data-nudge]").forEach(btn => btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const res = await api.post(`/events/${ev.id}/nudge/${btn.dataset.nudge}`);
+      btn.textContent = "Nudge Again";
+      btn.closest(".nudge-cell").querySelector(".nudge-status").textContent = `Nudge sent ${fmtWhen(res.nudged_at)}`;
+    } catch (e) { showError(e); window.scrollTo(0, 0); }
+    btn.disabled = false;
+  });
+}
+
 async function renderEventForm(ev) {
   const editing = !!ev;
   const [members, households, parts] = await Promise.all([
@@ -3592,6 +3682,7 @@ async function renderEventForm(ev) {
     gmSelect.value = ids.has(Number(gmValue)) ? gmValue : "";
     gmValue = gmSelect.value;
   };
+  if (editing) mountEventReport(ev);
   if (locked) fillGameMaster(joining);
   if (!locked) {
     const updateCount = () => {

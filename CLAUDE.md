@@ -271,6 +271,14 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   are notified with the exact words typed) and "Members can see past events"
   (`show_past_events`: off = members don't see events that are over, enforced in
   `require_event_access`; admins see all).
+- Event edit page report (clan admins, under the form, `mountEventReport` in app.js, GET
+  /events/:id/report): "No gifts on their wishlist yet" (Name | Household | Nudge, then "Nudge
+  sent <date time>" from `event_participants.nudged_at`) and "Tried to add a gift card" (Name |
+  Household | What they typed | When, from `gift_card_attempts`, written by
+  `_refuse_gift_card`). POST /events/:id/nudge/:userId sends a `nudge` notification (bell +
+  push) linked to Add a Gift Idea; the app shows an unread nudge as a popup
+  (`showNudgePopup`, from refreshBadge - on boot, clan switch and when the app comes back
+  into view). Purged with the event / the account.
 - Wishlist deadline (`events.wishlist_deadline`, optional): no new gifts after it; until then cron runs
   `flask send-reminders` each morning - a reminder to everyone with an empty wishlist, a list of
   them to the clan admins (services/reminder_service.py).

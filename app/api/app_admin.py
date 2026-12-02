@@ -3,7 +3,7 @@ from flask import Blueprint, jsonify, g
 from ..extensions import db
 from ..models import (User, Family, FamilyMember, Household, Event, EventParticipant, Assignment,
                       EventDish, WishlistItem, Message, Announcement, Notification,
-                      PushSubscription, OtpCode, JoinRequest)
+                      PushSubscription, OtpCode, JoinRequest, GiftCardAttempt)
 from ..middleware.auth import require_auth
 from ..services.photo_service import remove_photo
 from ..services.settings_service import phone_login_on, set_flag, PHONE_LOGIN
@@ -128,7 +128,7 @@ def delete_user(user_id):
     Assignment.query.filter((Assignment.giver_id == user.id)
                             | (Assignment.receiver_id == user.id)).delete()
     for model in (WishlistItem, EventDish, EventParticipant, Notification, PushSubscription,
-                  FamilyMember, JoinRequest):
+                  FamilyMember, JoinRequest, GiftCardAttempt):
         model.query.filter_by(user_id=user.id).delete()
     Announcement.query.filter_by(author_id=user.id).delete()
     if user.phone:

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from flask import Blueprint, request, jsonify, g
 
 from ..extensions import db
-from ..models import Event, WishlistItem, Assignment, User, EventParticipant, FamilyMember, Family
+from ..models import Event, WishlistItem, Assignment, User, EventParticipant, FamilyMember, Family, GiftCardAttempt
 from ..middleware.auth import require_auth, require_family_member, require_family_admin, archived_error, require_event_access
 from ..services.notification_service import notify, notify_many
 from ..services.photo_service import save_photo, remove_photo
@@ -53,6 +53,9 @@ def _refuse_gift_card(ev, fields):
     body = f"For {ev.name}, they typed: {typed}"
     if len(body) > 500:
         body = body[:497] + "..."
+    db.session.add(GiftCardAttempt(event_id=ev.id, user_id=g.user.id,
+                                   typed=typed if len(typed) <= 500 else typed[:497] + "..."))
+    db.session.commit()
     admins = [m.user_id for m in FamilyMember.query.filter_by(family_id=ev.family_id, role="admin").all()
               if m.user_id != g.user.id]
     notify_many(admins, "gift_card", f"{who} tried to add a gift card", body,

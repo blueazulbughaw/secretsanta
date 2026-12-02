@@ -231,6 +231,7 @@ class EventParticipant(db.Model):
     codename = db.Column(db.String(60))
     is_participating = db.Column(db.Boolean, nullable=False, default=True)
     opted_out_at = db.Column(db.DateTime)
+    nudged_at = db.Column(db.DateTime)  # last time a clan admin nudged them to add gifts
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     __table_args__ = (
         db.UniqueConstraint("event_id", "user_id", name="uq_participant_per_event"),
@@ -266,6 +267,19 @@ class EventDish(db.Model):
     user_id = db.Column(db.BigInteger, db.ForeignKey("users.id", ondelete="CASCADE"),
                         nullable=False, index=True)
     name = db.Column(db.String(120), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class GiftCardAttempt(db.Model):
+    """A gift refused because it mentioned a gift card while the clan doesn't allow them -
+    listed for the clan admins on the event's edit page, with exactly what was typed."""
+    __tablename__ = "gift_card_attempts"
+    id = db.Column(BigIntPK, primary_key=True)
+    event_id = db.Column(db.BigInteger, db.ForeignKey("events.id", ondelete="CASCADE"),
+                         nullable=False, index=True)
+    user_id = db.Column(db.BigInteger, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    typed = db.Column(db.String(500), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 

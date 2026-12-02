@@ -5,7 +5,8 @@ from flask import Blueprint, request, jsonify, g
 
 from ..extensions import db
 from ..models import (Event, EventParticipant, FamilyMember, Assignment, WishlistItem,
-                      Message, Announcement, EventDish, Notification)
+                      Message, Announcement, EventDish, Notification, GiftCardAttempt, User)
+from ..services.notification_service import notify
 from ..services.photo_service import remove_photo
 from ..utils import parse_amount, clean_text, parse_bool, parse_id, json_body, InputError
 from ..middleware.auth import (require_auth, require_family_member, require_family_admin, archived_error,
@@ -219,7 +220,7 @@ def purge_event(ev):
     app admin deletes a whole clan (api/app_admin.py)."""
     photos = [i.photo_path for i in WishlistItem.query.filter_by(event_id=ev.id).all()]
     for model in (Message, Assignment, WishlistItem, EventParticipant, Announcement, EventDish,
-                  Notification):
+                  Notification, GiftCardAttempt):
         model.query.filter_by(event_id=ev.id).delete()
     db.session.delete(ev)
     return photos
@@ -335,3 +336,62 @@ def opt_out(event_id):
             ev.game_master_id = None
         db.session.commit()
     return jsonify({"ok": True})
+
+
+# ---------- the clan admin's report on the event's edit page ----------
+def _iso(dt):
+    return dt.isoformat() if dt else None
+
+
+@bp.get("/events/<int:event_id>/report")
+@require_auth
+def event_report(event_id):
+    """Who's joining but has no gifts on their wishlist yet (with when they were last
+    nudged), and who tried to add a gift card. Clan admins only."""
+    ev = Event.query.get_or_404(event_id)
+    _, err = require_family_admin(ev.family_id)
+    if err:
+        return err
+    house = {m.user_id: (m.household.name if m.household else "")
+             for m in FamilyMember.query.filter_by(family_id=ev.family_id).all()}
+    have_gifts = {uid for (uid,) in db.session.query(WishlistItem.user_id)
+                  .filter_by(event_id=ev.id).distinct()}
+    joining = EventParticipant.query.filter_by(event_id=ev.id, is_participating=True).all()
+    name = lambda u: u.display_name or u.full_name or u.username
+    empty = sorted(({"user_id": p.user_id, "name": name(p.user), "household": house.get(p.user_id, ""),
+                     "nudged_at": _iso(p.nudged_at)}
+                    for p in joining if p.user_id not in have_gifts and p.user),
+                   key=lambda r: r["name"].lower())
+    tries = []
+    for a in GiftCardAttempt.query.filter_by(event_id=ev.id).order_by(GiftCardAttempt.created_at.desc()).all():
+        u = db.session.get(User, a.user_id)
+        if u:
+            tries.append({"name": name(u), "household": house.get(a.user_id, ""),
+                          "typed": a.typed, "at": _iso(a.created_at)})
+    return jsonify({"no_wishlist": empty, "gift_card_attempts": tries})
+
+
+@bp.post("/events/<int:event_id>/nudge/<int:user_id>")
+@require_auth
+def nudge(event_id, user_id):
+    """A clan admin reminds one person to add gifts: a notification (bell + phone, and a
+    popup the next time they open the app) linking straight to Add a Gift Idea."""
+    ev = Event.query.get_or_404(event_id)
+    _, err = require_family_admin(ev.family_id)
+    if err:
+        return err
+    err = archived_error(ev)
+    if err:
+        return err
+    p = EventParticipant.query.filter_by(event_id=ev.id, user_id=user_id, is_participating=True).first()
+    if not p:
+        return jsonify({"error": "That person isn't joining this event."}), 404
+    if WishlistItem.query.filter_by(event_id=ev.id, user_id=user_id).first():
+        return jsonify({"error": "They've already added a gift."}), 400
+    who = g.user.display_name or g.user.full_name or g.user.username
+    notify(user_id, "nudge", f"A nudge from {who} 👋",
+           f"Please add a gift idea to your wishlist for {ev.name}, so your Secret Santa knows what you'd like.",
+           link_path=f"/events/{ev.id}/wishlist/new", family_id=ev.family_id, event_id=ev.id)
+    p.nudged_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({"ok": True, "nudged_at": _iso(p.nudged_at)})

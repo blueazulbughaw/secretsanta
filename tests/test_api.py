@@ -2461,3 +2461,40 @@ def test_app_admin_can_see_edit_and_delete_every_event_and_user(app, users):
     assert root.patch(f"/api/app-admin/clans/{fam['id']}", json={"name": ""}).status_code == 400
     assert root.delete(f"/api/app-admin/events/{ev['id']}").status_code == 200
     assert db.session.get(Event, ev["id"]) is None
+
+
+def test_event_report_lists_empty_wishlists_with_nudges_and_gift_card_attempts(users):
+    fam, admin, bob, cara = users["_family"], users[ADMIN_USER], users[BOB_USER], users[CARA_USER]
+    eid = _drawn_event(users)["id"]
+    url = f"/api/events/{eid}/report"
+    assert bob.get(url).status_code == 403                      # clan admins only
+    r = admin.get(url).get_json()
+    names = [p["name"] for p in r["no_wishlist"]]
+    assert "Bob" in names and all(p["nudged_at"] is None for p in r["no_wishlist"])
+    assert all("household" in p for p in r["no_wishlist"]) and r["gift_card_attempts"] == []
+
+    # nudge Bob: his bell gets it (linked to Add a Gift Idea), and the report shows when
+    bob_id = next(p["user_id"] for p in r["no_wishlist"] if p["name"] == "Bob")
+    assert bob.post(f"/api/events/{eid}/nudge/{bob_id}").status_code == 403
+    res = admin.post(f"/api/events/{eid}/nudge/{bob_id}")
+    assert res.status_code == 200 and res.get_json()["nudged_at"]
+    note = next(n for n in bob.get("/api/notifications").get_json()["items"] if n["type"] == "nudge")
+    assert note["link_path"] == f"/api/events/{eid}/wishlist/new".replace("/api", "") and not note["is_read"]
+    assert "Potluck" in note["body"]
+    assert next(p for p in admin.get(url).get_json()["no_wishlist"] if p["name"] == "Bob")["nudged_at"]
+
+    # once he adds a gift he drops off the list and can't be nudged
+    assert bob.post(f"/api/events/{eid}/wishlists", json={"item_name": "Socks"}).status_code == 201
+    assert "Bob" not in [p["name"] for p in admin.get(url).get_json()["no_wishlist"]]
+    assert admin.post(f"/api/events/{eid}/nudge/{bob_id}").status_code == 400
+
+    # gift-card attempts are listed with exactly what was typed
+    admin.patch(f"/api/families/{fam['id']}", json={"allow_gift_cards": False})
+    assert cara.post(f"/api/events/{eid}/wishlists", json={"item_name": "Amazon gift card"}).status_code == 400
+    tries = admin.get(url).get_json()["gift_card_attempts"]
+    assert len(tries) == 1 and tries[0]["typed"] == '"Amazon gift card"' and tries[0]["at"]
+
+    # deleting the event takes the attempts with it
+    assert admin.delete(f"/api/events/{eid}").status_code == 200
+    from app.models import GiftCardAttempt
+    assert GiftCardAttempt.query.count() == 0
