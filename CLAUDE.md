@@ -348,5 +348,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   (`otp_service.check_ip_rate_limit`) are counted in the `rate_limit_hits` table because
   production runs several app processes; the app refuses to start outside debug/testing
   with config.py's placeholder secrets.
+- Dropped connections: static/js/api.js never lets the browser's own "Failed to fetch" /
+  "Load failed" reach the screen - a request that can't get through shows "We couldn't reach
+  Secret Santa. Please check your internet connection and try again." GETs and sign-in
+  (login-password, admin-login) are retried once after 1.5s; other writes are never resent
+  automatically (a lost response could otherwise add a gift twice).
 - Run pytest before declaring any task done.
 - Deploy target: Namecheap cPanel Python app (passenger_wsgi.py entry).
