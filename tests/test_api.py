@@ -340,27 +340,43 @@ def test_lookup_join_code_is_public_and_only_ever_returns_a_name(app):
 
 def test_first_family_creation_free_for_any_user(app):
     # A user who registered without a clan_name (no family yet) can still
-    # create their first family later via POST /families without needing
-    # is_app_admin - only a *second* family requires that flag.
+    # create their first family later via POST /families.
     c = app.test_client()
     c.post("/api/auth/register",
            json={"username": "latebloomer", "password": PASSWORD, "full_name": "Late"})
     r = c.post("/api/families", json={"name": "My First Clan"})
     assert r.status_code == 201
-    assert c.post("/api/families", json={"name": "My Second Clan"}).status_code == 403
 
 
-def test_additional_family_creation_still_restricted_to_app_admins(app, users):
-    # POST /families (creating a *second* family later) is a separate, rarer
-    # action still gated by the platform-level is_app_admin flag - distinct
-    # from the self-service clan creation at registration time.
-    admin, bob = users[ADMIN_USER], users[BOB_USER]
-    assert admin.post("/api/families", json={"name": "Second clan"}).status_code == 403
-    from app.models import User
-    User.query.filter_by(username=ADMIN_USER).first().is_app_admin = True
-    db.session.commit()
-    assert admin.post("/api/families", json={"name": "Second clan"}).status_code == 201
-    assert bob.post("/api/families", json={"name": "Not allowed"}).status_code == 403
+def test_member_already_in_a_clan_can_start_their_own(app, users):
+    # Settings > "Start a new clan": someone already in a clan starts another with the
+    # same account, is its clan admin, and stays in the first clan.
+    from app.models import Family
+    bob = users[BOB_USER]
+    before = len(bob.get("/api/auth/me").get_json()["families"])
+    r = bob.post("/api/families", json={"name": "Bob's Own Clan"})
+    assert r.status_code == 201
+    me = bob.get("/api/auth/me").get_json()
+    assert len(me["families"]) == before + 1
+    mine = next(f for f in me["families"] if f["id"] == r.get_json()["family"]["id"])
+    assert mine["role"] == "admin" and mine["name"] == "Bob's Own Clan"
+    assert Family.query.get(mine["id"]).join_code
+
+
+def test_starting_clans_is_capped_per_account(app, users):
+    from app.api.families import MAX_CLANS_STARTED
+    bob = users[BOB_USER]
+    for i in range(MAX_CLANS_STARTED):
+        assert bob.post("/api/families", json={"name": f"Clan {i}"}).status_code == 201
+    assert bob.get("/api/auth/me").get_json()["can_create_family"] is False
+    r = bob.post("/api/families", json={"name": "One too many"})
+    assert r.status_code == 403
+    assert "already started" in r.get_json()["error"]
+
+
+def test_starting_a_clan_needs_a_name(users):
+    bob = users[BOB_USER]
+    assert bob.post("/api/families", json={"name": "   "}).status_code == 400
 
 
 def test_household_rename_and_delete(users):

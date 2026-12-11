@@ -203,6 +203,7 @@ def me():
     user = _current_user()
     if not user or not user.is_active:
         return jsonify({"authenticated": False})
+    from .families import can_start_clan as _can_start_clan
     memberships = FamilyMember.query.filter_by(user_id=user.id).all()
     fams = []
     for m in memberships:
@@ -216,7 +217,7 @@ def me():
                for r in JoinRequest.query.filter_by(user_id=user.id).all()]
     return jsonify({"authenticated": True, "user": user.to_dict(), "families": fams,
                     "pending_families": pending,
-                    "can_create_family": user.is_app_admin,
+                    "can_create_family": _can_start_clan(user),
                     "needs_security_setup": not user.password_hash and not user.phone,
                     "must_change_password": user.must_change_password})
 

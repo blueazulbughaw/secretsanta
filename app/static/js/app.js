@@ -1575,6 +1575,16 @@ async function pageSecuritySetup(forced, which = "profile") {
         <button class="btn btn-secondary" id="joinClanBtn">Find Clan</button>
       </div>
     </section>`;
+  // Starting their own clan with this same account; they become its clan admin
+  const startClanCard = forced || ME.user.is_app_admin || !ME.can_create_family ? "" : `
+    <section class="card form-card">
+      <h2>Start a new clan</h2>
+      <p class="muted">Want to run a clan of your own? Give it a name and you'll be its clan admin.${FAMILY ? ` You'll stay in ${esc(FAMILY.name)} too, and can switch between them in the menu.` : ""}</p>
+      <label for="newClanName">Clan Name</label>
+      <input id="newClanName" maxlength="120" autocomplete="off">
+      <div id="newClanMsg"></div>
+      <button class="btn btn-secondary" id="startClanBtn">Start My Clan</button>
+    </section>`;
   const textCard = forced ? "" : `
     <section class="card form-card">
       <h2>Text size</h2>
@@ -1593,7 +1603,7 @@ async function pageSecuritySetup(forced, which = "profile") {
   render(forced ? "Set Up Your Account" : showProfile ? "My Profile" : "Settings",
     forced ? passwordCard + profileCard
       : showProfile ? profileCard
-      : textCard + pushCard + passwordCard + joinCard);
+      : textCard + pushCard + passwordCard + joinCard + startClanCard);
   if (pushCard && showSettings) wirePushCard();
   const othersBtn = document.getElementById("signOutOthersBtn");
   if (othersBtn) othersBtn.onclick = async () => {
@@ -1628,6 +1638,24 @@ async function pageSecuritySetup(forced, which = "profile") {
         } catch (e) { document.getElementById("joinMsg").innerHTML = alertBox(e.message); }
       };
     } catch (e) { document.getElementById("joinMsg").innerHTML = alertBox(e.message); }
+  };
+  const startClanBtn = document.getElementById("startClanBtn");
+  if (startClanBtn) startClanBtn.onclick = async () => {
+    const name = document.getElementById("newClanName").value.trim();
+    const msg = document.getElementById("newClanMsg");
+    if (!name) { msg.innerHTML = alertBox("Please give your clan a name."); return; }
+    startClanBtn.disabled = true;
+    try {
+      const r = await api.post("/families", { name });
+      // Open the new clan on its dashboard; boot() reloads the clan list and sidebar
+      rememberClan(r.family.id);
+      JOIN_NOTICE = { text: `${r.family.name} is ready, and you're its clan admin. Go to Manage My Clan to add your family.`, ok: true };
+      history.replaceState(null, "", "/#/");
+      await boot();
+    } catch (e) {
+      msg.innerHTML = alertBox(e.message);
+      startClanBtn.disabled = false;
+    }
   };
   wirePasswordToggles();
   if (showSettings) wirePasswordSave(forced, hasPw);
@@ -1859,6 +1887,7 @@ function pageHelp() {
         `<p>On an iPhone or iPad, add the app to your Home Screen first (see "Signing in" above), then open it from there.</p>`],
       ["How do I change my password?", `<p>Go to ${B("Settings")}, type your new password, and tap ${B("Reset Password")}.</p>`],
       ["I lost my phone. How do I sign it out?", `<p>On another phone or computer, go to ${B("Settings")} and tap ${B("Sign Out Other Devices")}.</p>`],
+      ["How do I start my own clan?", `<p>You can run your own clan with the account you already have.</p><ol><li>Go to ${B("Settings")}.</li><li>Find "Start a new clan" and type a name for it.</li><li>Tap ${B("Start My Clan")}. You're its clan admin, and you stay in your other clans too.</li><li>Go to ${B("Manage My Clan")} to add your family, or share the registration link with them.</li></ol>`],
       ["How do I join another family's clan?", `<p>Ask that clan's admin for their clan code. Then go to ${B("Settings")}, find "Join another clan", type the code and ask to join. Once they let you in, you can switch between clans at the top of the menu.</p>`],
     ] },
   ]);

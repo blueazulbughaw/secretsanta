@@ -232,7 +232,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   sends POST /families/join with the remembered PENDING_JOIN_CODE and shows the answer
   (JOIN_NOTICE) on the first page. Never make them pick a second username.
 - More than one clan: a person can be in several clans (Settings > "Join another
-  clan": shows the code's clan name first, then asks to join - same approval). The app shows one clan at a time: the sidebar
+  clan": shows the code's clan name first, then asks to join - same approval). Settings >
+  "Start a new clan" (added at the user's request) lets any signed-in account start its own
+  clan and be its clan admin (POST /families; `can_start_clan` caps it at
+  MAX_CLANS_STARTED = 5 started per account, app admin exempt), then opens it. The app shows one clan at a time: the sidebar
   brand becomes a "Clan" switcher once they're in 2+, and the choice is remembered per
   device (`pickFamily`/`switchClan` in app.js, localStorage `activeClanId`).
 - App admin (`users.is_app_admin`, set in the database - not a clan role): sidebar "All

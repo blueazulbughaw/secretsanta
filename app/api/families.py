@@ -19,6 +19,14 @@ bp = Blueprint("families", __name__)
 
 CLAN_NAME_MAX = 120
 DISPLAY_NAME_MAX = 120
+MAX_CLANS_STARTED = 5
+
+
+def can_start_clan(user):
+    """Whether this account may start another clan (app admins always can)."""
+    if user.is_app_admin:
+        return True
+    return Family.query.filter_by(created_by=user.id).count() < MAX_CLANS_STARTED
 
 
 def _clean_join_code(raw):
@@ -70,9 +78,11 @@ def lookup_join_code(code):
 @bp.post("/families")
 @require_auth
 def create_family():
-    has_family = FamilyMember.query.filter_by(user_id=g.user.id).first() is not None
-    if has_family and not g.user.is_app_admin:
-        return jsonify({"error": "Ask your clan admin for a join code instead."}), 403
+    # Anyone signed in may start a clan (Settings > "Start a new clan") and becomes its
+    # clan admin; a small cap stops one account from making clans without end.
+    if not can_start_clan(g.user):
+        return jsonify({"error": f"You've already started {MAX_CLANS_STARTED} clans. "
+                                 "Please ask the app admin if you need another one."}), 403
     name = clean_text(json_body().get("name"), CLAN_NAME_MAX, "Clan name")
     if not name:
         return jsonify({"error": "Please give your family group a name."}), 400
