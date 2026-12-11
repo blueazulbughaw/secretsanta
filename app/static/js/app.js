@@ -993,8 +993,8 @@ function pageLogin() {
       <h2>Welcome to Secret Santa</h2>
       <p class="muted">Family events made simple.</p>
     </div>
-    <label for="username">Username</label>
-    <input id="username" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <label for="username">Email or username</label>
+    <input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
     ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
     <div id="msg"></div>
     <button class="btn btn-primary" id="loginBtn">Sign In</button>
@@ -1309,7 +1309,10 @@ function pageCodeEntry(phone, phone_country) {
   document.getElementById("usePasswordBtn").onclick = () => pageLogin();
 }
 
+// Sign-up is one screen: email (what they sign in with), password, optional phone, and the
+// Clan Name when starting a clan. The Display Name is asked right after (pageName).
 function pageRegisterStart() {
+  const joining = !!PENDING_JOIN_CODE;
   render("", `
     <div class="center" style="margin-top:2rem">
       <div style="font-size:4rem">🎁</div>
@@ -1317,76 +1320,45 @@ function pageRegisterStart() {
       ${PENDING_JOIN_CODE ? `
       <p class="muted" style="margin:0 0 .2rem">You've been invited to join</p>
       <p style="font-size:1.6rem;font-weight:700;margin:0 0 .5rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(PENDING_JOIN_CLAN_NAME || "a clan")}</p>
-      <p class="muted">Pick a username to get started.</p>
-      ` : `<p class="muted">Pick a username to get started.</p>`}
+      ` : ""}
     </div>
-    <label for="newUsername">Create Username</label>
-    <input id="newUsername" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false">
-    <p class="muted field-hint" id="newUsernameHint">${USERNAME_HINT}</p>
-    <div id="msg"></div>
-    <button class="btn btn-primary" id="continueBtn">Continue</button>
-    <button class="btn btn-quiet" id="loginInsteadBtn">I already have an account</button>
-  `);
-  wireUsernameField(document.getElementById("newUsername"), document.getElementById("newUsernameHint"));
-  document.getElementById("continueBtn").onclick = async () => {
-    const username = document.getElementById("newUsername").value.trim().toLowerCase();
-    const problem = usernameProblem(username);
-    if (problem) return showError({ message: problem });
-    try {
-      const r = await api.post("/auth/login-start", { username });
-      if (r.exists === false) pageRegister(username);
-      else {
-        document.getElementById("msg").innerHTML =
-          alertBox("That username is already taken. Try logging in instead.");
-      }
-    } catch (e) { showError(e); }
-  };
-  document.getElementById("loginInsteadBtn").onclick = () => {
-    // replaceState, not `location.hash =` - see the comment at the top of navigate().
-    history.replaceState(null, "", location.pathname + location.search);
-    pageLogin();
-  };
-}
-
-function pageRegister(username) {
-  const joining = !!PENDING_JOIN_CODE;
-  render("", `
-    <h2 class="center">Create your account</h2>
-    <p class="muted center">Username: <strong>${esc(username)}</strong></p>
-    <label for="regName">Display Name <span class="muted">(what your family calls you)</span></label>
-    <input id="regName" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
-    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username. You can change it later on My Profile.</p>
+    <label for="regEmail">Email</label>
+    <input id="regEmail" type="email" inputmode="email" maxlength="255" autocomplete="email" autocapitalize="none" spellcheck="false">
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">You'll sign in with your email. Nobody in your clan sees it except your clan admin.</p>
     ${passwordFieldHTML("regPassword", "Create Password", { confirm: true })}
     <label for="regPhone">Mobile phone number <span class="muted">(optional)</span></label>
     <div class="phone-field">
       ${countrySelectHTML("regPhoneCountry")}
       <input id="regPhone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">
     </div>
-    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Only if you want to sign in with a texted code instead of your password. Nobody in your clan sees it.</p>
-    <label for="regEmail">Email <span class="muted">(optional)</span></label>
-    <input id="regEmail" type="email" inputmode="email" maxlength="255" autocomplete="email" autocapitalize="none" spellcheck="false">
-    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">So your clan admin can reach you. Nobody else in your clan sees it.</p>
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Only if you want to sign in with a texted code instead of your password. Nobody in your clan sees it except your clan admin.</p>
     ${joining ? "" : `
     <label for="regClan">Clan Name</label>
     <input id="regClan" maxlength="120" placeholder="e.g. The Cedeno Family">
     <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">You're starting a new clan and will be its clan admin. Everyone you invite will see this name.</p>`}
     <div id="msg"></div>
     <button class="btn btn-primary" id="createBtn">${joining ? "Create Account" : "Create Account and Clan"}</button>
+    <button class="btn btn-quiet" id="loginInsteadBtn">I already have an account</button>
   `);
   wirePasswordToggles();
+  document.getElementById("loginInsteadBtn").onclick = () => {
+    // replaceState, not `location.hash =` - see the comment at the top of navigate().
+    history.replaceState(null, "", location.pathname + location.search);
+    pageLogin();
+  };
   document.getElementById("createBtn").onclick = async () => {
+    const email = document.getElementById("regEmail").value.trim();
+    if (!email) return showError({ message: "Please enter your email." });
     const mismatch = passwordMismatchError("regPassword");
     if (mismatch) return showError(mismatch);
     const clanName = joining ? "" : document.getElementById("regClan").value.trim();
     if (!joining && !clanName) return showError({ message: "Please give your clan a name." });
     try {
       const r = await api.post("/auth/register", {
-        username,
-        full_name: document.getElementById("regName").value,
+        email,
         password: document.getElementById("regPassword").value,
         phone: document.getElementById("regPhone").value.trim(),
         phone_country: document.getElementById("regPhoneCountry").value,
-        email: document.getElementById("regEmail").value.trim(),
         clan_name: clanName,
       });
       if (joining) {
@@ -1483,20 +1455,61 @@ function pageClanCreated(family) {
   document.getElementById("continueBtn").onclick = () => boot();
 }
 
+// Right after an account is made: the name the family knows them by (they sign in with an
+// email or username, which nobody in the family would recognise). Then a welcome popup.
+function clanNameForWelcome() {
+  return FAMILY?.name || ME.pending_families?.[0]?.name || "";
+}
 function pageName() {
+  const clan = clanNameForWelcome();
+  // No card of its own: before the sign-in layout switches on, #app already is one
   render("Welcome!", `
-    <h2>What's your name?</h2>
-    <p class="muted">This is how your family will see you.</p>
+    <h2>What does ${clan ? esc(clan) : "your family"} call you?</h2>
+    <div class="alert alert-info">Your family doesn't know you by your email or username, so please type the name they call you, like "Ate Glad", "Lola Mimi" or "Uncle Bob". Everyone in your clan will see this name.</div>
     <label for="name">Display Name <span class="muted">(what your family calls you)</span></label>
-    <input id="name" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
+    <input id="name" maxlength="120" autocomplete="name" placeholder="e.g. Ate Glad">
     <div id="msg"></div>
     <button class="btn btn-primary" id="saveBtn">Continue</button>
   `);
+  document.getElementById("name").focus();
   document.getElementById("saveBtn").onclick = async () => {
+    const name = document.getElementById("name").value.trim();
+    if (!name) return showError({ message: "Please type the name your family calls you." });
     try {
-      await api.patch("/auth/me", { full_name: document.getElementById("name").value });
-      boot();
+      await api.patch("/auth/me", { full_name: name });
+      ME.user.full_name = name;
+      showWelcomePopup(name, clan);
     } catch (e) { showError(e); }
+  };
+}
+// "Hello, Ate Glad! Welcome to <clan>!" - pops in with confetti, then on to the profile
+function showWelcomePopup(name, clan) {
+  const waiting = !FAMILY && ME.pending_families?.length;
+  const line = waiting
+    ? `Your clan admin will let you into ${esc(clan)} soon. While you wait, tell your family a little about yourself.`
+    : "Next, tell your family a little about yourself so they know what to get you.";
+  const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="popup-card welcome-card">
+      <div class="popup-icon" aria-hidden="true">🎉</div>
+      <h2 id="welcomeTitle">Hello, ${esc(name)}!</h2>
+      <p class="welcome-clan">${clan && !waiting ? `Welcome to ${esc(clan)}!` : "Welcome to Secret Santa!"}</p>
+      <p>${line}</p>
+      <button class="btn btn-primary" data-go>Set Up My Profile</button>
+    </div></div>`).firstElementChild;
+  document.body.append(box);
+  const card = box.querySelector(".welcome-card");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  card.animate(reduce
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }],
+    { duration: reduce ? 250 : 600, easing: "cubic-bezier(.34, 1.56, .64, 1)" });
+  if (!reduce) confettiBurst(box);
+  const btn = box.querySelector("[data-go]");
+  btn.focus();
+  btn.onclick = async () => {
+    box.remove();
+    history.replaceState(null, "", "/#/profile");
+    await boot();
   };
 }
 
@@ -1537,8 +1550,9 @@ async function pageSecuritySetup(forced, which = "profile") {
     households.map(h => `<option value="${h.id}" ${h.id === FAMILY?.household_id ? "selected" : ""}>${esc(h.name)}</option>`).join("");
   const profileCard = `
     <section class="card form-card">
-      <h2>Hi, ${esc(ME.user.username)}!</h2>
+      <h2>Hi, ${esc(ME.user.full_name || ME.user.username)}!</h2>
       <p class="muted">The people in your events see this, so they know what to get you.</p>
+      <p class="muted" style="font-size:.85rem;margin-top:-.4rem">You sign in with: <strong>${esc(ME.user.email || ME.user.username)}</strong></p>
       <div class="profile-photo-row">
         <div id="avatarPreview"></div>
         <div>
@@ -1865,6 +1879,7 @@ function pageHelp() {
   helpPage("Help & FAQ",
     `Tap a question to see the answer. Still stuck? Ask your clan admin - they can help with anything here.`, [
     { title: "Signing in", items: [
+      ["What do I type in the first box on the sign-in page?", `<p>Your email, if you made your account yourself. If your clan admin made your account for you, type the username they gave you instead. Once you're signed in, ${B("My Profile")} shows which one is yours, under your name.</p>`],
       ["I forgot my password. What do I do?", S(
         `On the sign-in page, tap ${B("Forgot your username or password? Get a text code")}.`,
         `Type your phone number, tick the box, and we'll text you a sign-in code.`,
@@ -2171,7 +2186,8 @@ function nextStep(upcoming, mine, wishes) {
 }
 
 route(/^\/$/, async () => {
-  const first = (ME.user.full_name || "").trim().split(/\s+/)[0] || "there";
+  // The whole Display Name: its first word is often a title ("Ate Glad", "Lola Mimi", "Uncle Bob")
+  const first = (ME.user.full_name || "").trim() || "there";
   const [all, anns] = await Promise.all([
     api.get(`/families/${FAMILY.id}/events`),
     api.get(`/families/${FAMILY.id}/announcements`),

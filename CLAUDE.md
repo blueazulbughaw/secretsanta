@@ -9,9 +9,18 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   the phone keyboard's "Go" presses the main (.btn-primary) button on every signed-out screen
   (the keydown listener on $app in app.js - they aren't <form>s). The code-entry step shows
   the number masked, "•••-•••-0100" (`maskedPhone`, also in sms_optin.html) - never in full.
-  Sign-up (pageRegister) asks Display Name, password, then an OPTIONAL mobile number ("Only if
-  you want to sign in with a texted code") and OPTIONAL email (for the clan admin) - added at
-  the user's request; neither is shown to other members. Starting a new clan is NOT on it (removed at the
+  Sign-up (pageRegisterStart, ONE screen - changed at the user's request) asks Email (required:
+  it's what they sign in with; the username is made from it, `_username_from_email`),
+  password, an OPTIONAL mobile number ("Only if you want to sign in with a texted code") and,
+  when starting a clan, the Clan Name. One account per email (a couple sharing one: the second
+  is added by the clan admin with a username - accepted by the user). The family sign-in box
+  is "Email or username" (`_find_by_login_name`: an @ means email, else username - admin-added
+  people and older accounts still use usernames); wrong = "Wrong email, username or password."
+  The Display Name is NOT on the sign-up form: right after the account is made, boot() shows
+  pageName ("What does <clan> call you?" + a yellow note that the family doesn't know them by
+  their email/username), then an animated popup "Hello, <name>! Welcome to <clan>!" with ONE
+  button, Set Up My Profile (showWelcomePopup -> /profile). My Profile greets "Hi, <Display
+  Name>!" and shows "You sign in with: <email or username>". Starting a new clan is NOT on it (removed at the
   user's request) - send that person the /register link, which asks for a Clan Name (required)
   and makes them its clan admin; registering through a join link/code asks no clan name.
 - Auth: username/password is the primary sign-in (POST /auth/login-password). "Forgot your
@@ -58,11 +67,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   usernames with . _ - (e.g. ss_admin) keep working and save untouched on the Members page.
 - Display name: it is the name the clan sees ("Display Name" in every label; where people type
   or see their own it reads "Display Name (what your family calls you)"), separate from
-  the username. Sign-up asks for it (required, must differ from the username). After that
+  the username. Asked right after sign-up (pageName; must differ from the username and email). After that
   everyone can change their own on My Profile (changed at the user's request - it used to be
   clan-admin only), still never equal to the username, for both `full_name` and
   `display_name` on PATCH /auth/me; a clan admin can also rename people on the Members page.
-  My Profile's card greets "Hi, <username>!" (no separate Username row) and shows Display
+  My Profile's card greets "Hi, <Display Name>!" with "You sign in with: <email or username>", and shows Display
   Name and Household (ID cards show the household too).
 - Every endpoint must verify the user belongs to the resource's family (see middleware/auth.py helpers).
 - Wishlist privacy rule: owners NEVER see purchase status (who/when). Everyone else in

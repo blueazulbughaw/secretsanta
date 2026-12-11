@@ -107,14 +107,53 @@ def test_register_requires_unique_username(app):
                     json={"username": "taken", "password": PASSWORD, "full_name": "T"}).status_code == 409
 
 
-def test_register_needs_a_display_name_that_isnt_just_the_username(app):
+def test_register_display_name_is_asked_after_and_isnt_just_the_username(app):
     c = app.test_client()
+    # No display name at sign-up is fine: the app asks for it on the very next screen
     r = c.post("/api/auth/register", json={"username": "noname", "password": PASSWORD})
-    assert r.status_code == 400 and "display name" in r.get_json()["error"]
+    assert r.status_code == 200 and r.get_json()["user"]["full_name"] == ""
+    r = c.patch("/api/auth/me", json={"full_name": "noname"})
+    assert r.status_code == 400 and "different from your username" in r.get_json()["error"]
+    assert c.patch("/api/auth/me", json={"full_name": "Ate Glad"}).status_code == 200
     r = c.post("/api/auth/register", json={"username": "same", "password": PASSWORD, "full_name": "same"})
     assert r.status_code == 400 and "different from your username" in r.get_json()["error"]
     r = c.post("/api/auth/register", json={"username": "fine", "password": PASSWORD, "full_name": "Fine Person"})
     assert r.status_code == 200 and r.get_json()["user"]["full_name"] == "Fine Person"
+
+
+def test_sign_up_with_email_then_sign_in_with_it(app):
+    from app.models import User
+    c = app.test_client()
+    r = c.post("/api/auth/register", json={"email": "Lola.Mimi@Example.com", "password": PASSWORD,
+                                           "phone": "", "phone_country": "US", "clan_name": "Mimi Clan"})
+    assert r.status_code == 200 and r.get_json()["family"]["name"] == "Mimi Clan"
+    u = User.query.filter_by(email="lola.mimi@example.com").first()
+    assert u.username == "lolamimi" and u.full_name == ""
+    # Display name can't be the email either
+    r = c.patch("/api/auth/me", json={"full_name": "lola.mimi@example.com"})
+    assert r.status_code == 400
+    # Same part before the @ gets a different username, never a clash
+    r = app.test_client().post("/api/auth/register", json={"email": "lolamimi@other.org", "password": PASSWORD})
+    assert r.status_code == 200
+    assert User.query.filter_by(email="lolamimi@other.org").first().username == "lolamimi2"
+    # Signing in with the email (any capitals) or the username both work
+    for name in ("LOLA.MIMI@example.com", "lolamimi"):
+        r = app.test_client().post("/api/auth/login-password", json={"username": name, "password": PASSWORD})
+        assert r.status_code == 200, name
+    r = app.test_client().post("/api/auth/login-password",
+                               json={"username": "nobody@example.com", "password": PASSWORD})
+    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email, username or password."
+
+
+def test_sign_up_needs_an_email_that_isnt_taken(app):
+    c = app.test_client()
+    r = c.post("/api/auth/register", json={"password": PASSWORD})
+    assert r.status_code == 400 and "email" in r.get_json()["error"]
+    assert c.post("/api/auth/register", json={"email": "a@b.com", "password": PASSWORD}).status_code == 200
+    r = app.test_client().post("/api/auth/register", json={"email": "A@B.com", "password": PASSWORD})
+    assert r.status_code == 409 and "already has an account" in r.get_json()["error"]
+    r = app.test_client().post("/api/auth/register", json={"email": "not-an-email", "password": PASSWORD})
+    assert r.status_code == 400
 
 
 def test_register_saves_optional_phone_and_email_and_blank_ones_are_fine(app):
@@ -2050,7 +2089,7 @@ def test_app_admin_signs_in_only_on_its_own_screen(app, users):
     assert c.get("/ss-admin").status_code == 200  # the app shell, which shows the admin sign-in
     # The family sign-in refuses the app admin account, same message as a wrong password
     r = c.post("/api/auth/login-password", json={"username": "ss_admin", "password": PASSWORD})
-    assert r.status_code == 401 and r.get_json()["error"] == "Wrong username or password."
+    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email, username or password."
     # ...and the admin sign-in refuses a family account
     r = c.post("/api/auth/admin-login", json={"username": BOB_USER, "password": PASSWORD})
     assert r.status_code == 401 and r.get_json()["error"] == "Wrong username or password."

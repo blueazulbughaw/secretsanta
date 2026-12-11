@@ -807,6 +807,10 @@ html.large-text { font-size: 21px; }
 .popup-card .btn { width: 100%; margin: 0 0 .5rem; }
 .popup-icon { font-size: 2.6rem; line-height: 1; }
 .popup-confirm { max-width: 440px; }
+/* Right after sign-up: "Hello, <name>! Welcome to <clan>!" (showWelcomePopup) */
+.welcome-card .popup-icon { font-size: 3.4rem; }
+.welcome-card h2 { font-size: 1.7rem; }
+.welcome-card .welcome-clan { font-size: 1.2rem; font-weight: 700; color: var(--red); margin-bottom: .6rem; }
 .popup-body { text-align: left; margin-bottom: 1rem; }
 .popup-body p { margin: 0 0 .6rem; }
 .popup-body .alert { margin: .4rem 0 .6rem; }

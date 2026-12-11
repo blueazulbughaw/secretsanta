@@ -10,9 +10,33 @@ from ..services.photo_service import save_photo, remove_photo
 from ..middleware.auth import (issue_token, set_auth_cookie, clear_auth_cookie,
                                require_auth, _current_user)
 from ..utils import (normalize_phone, normalize_username, new_username, hash_password, verify_password,
-                     check_new_password, clean_text, normalize_email, parse_colors, json_body)
+                     check_new_password, clean_text, normalize_email, parse_colors, json_body,
+                     slugify_username_base)
 
 bp = Blueprint("auth", __name__)
+
+
+def _username_from_email(email):
+    """New accounts sign in with their email; the username column still needs a unique
+    value, made from the part before the @ ("lola.mimi@x.com" -> "lolamimi", "lolamimi2"...)."""
+    base = slugify_username_base(email.split("@")[0])
+    if len(base) < 3:
+        base = f"{base}member"
+    username, n = base, 1
+    while User.query.filter_by(username=username).first():
+        n += 1
+        username = f"{base}{n}"
+    return username
+
+
+def _find_by_login_name(raw):
+    """The sign-in box takes an email (new accounts) or a username (older accounts and
+    people a clan admin added)."""
+    text = raw.strip() if isinstance(raw, str) else ""
+    if "@" in text:
+        email = text.lower()
+        return User.query.filter(db.func.lower(User.email) == email).first() if email else None
+    return User.query.filter_by(username=normalize_username(text)).first()
 
 
 @bp.post("/auth/login-start")
@@ -79,23 +103,27 @@ def send_code():
 @bp.post("/auth/register")
 def register():
     data = json_body()
-    username = new_username(data.get("username"))
-    if User.query.filter_by(username=username).first():
-        return jsonify({"error": "That username is already taken."}), 409
+    # The sign-up page asks for an email, which is what they sign in with (the username is
+    # made from it). An explicit username is still accepted, with the email optional.
+    email = normalize_email(data.get("email"))
+    if data.get("username"):
+        username = new_username(data.get("username"))
+        if User.query.filter_by(username=username).first():
+            return jsonify({"error": "That username is already taken."}), 409
+    elif not email:
+        return jsonify({"error": "Please enter your email."}), 400
+    if email and User.query.filter(db.func.lower(User.email) == email).first():
+        return jsonify({"error": "That email already has an account. Please sign in instead."}), 409
 
-    # The display name is what the clan sees, and only a clan admin can change it later,
-    # so it has to be chosen here and can't just be the username.
+    # The display name (what the clan sees) is normally asked on the very next screen
+    # (pageName in app.js), so it's optional here.
     full_name = clean_text(data.get("full_name"), DISPLAY_NAME_MAX, "Display name")
-    if not full_name:
-        return jsonify({"error": "Please enter your display name."}), 400
-    if full_name == username:
-        return jsonify({"error": "Your display name should be different from your username."}), 400
 
     password = check_new_password(data.get("password"))
-
-    email = normalize_email(data.get("email"))
-    if email and User.query.filter(db.func.lower(User.email) == email).first():
-        return jsonify({"error": "That email is already in use."}), 409
+    if not data.get("username"):
+        username = _username_from_email(email)
+    if full_name and (full_name == username or (email and full_name.lower() == email)):
+        return jsonify({"error": "Your display name should be different from your username."}), 400
 
     phone = None
     if data.get("phone"):
@@ -151,6 +179,9 @@ def sign_in_options():
 LOGIN_FAILURES_PER_WINDOW = 20  # wrong passwords per IP per 15 minutes
 
 
+WRONG_LOGIN_MESSAGE = "Wrong email, username or password."
+
+
 def _password_login(app_admin):
     """Shared by the family sign-in and the app admin's own sign-in (/ss-admin). Each one
     only accepts its own kind of account - an app admin can't sign in on the family
@@ -158,7 +189,6 @@ def _password_login(app_admin):
     same "wrong username or password" as a wrong password, so neither screen reveals
     which accounts are app admins."""
     data = json_body()
-    username = normalize_username(data.get("username"))
     password = data.get("password")
     # Usernames are easy to guess (made from display names), so cap how many wrong
     # passwords one network can try. Only failures count: a family signing in from
@@ -168,11 +198,12 @@ def _password_login(app_admin):
         otp_service.check_ip_rate_limit(ip, "login", LOGIN_FAILURES_PER_WINDOW)
     except ValueError as e:
         return jsonify({"error": str(e)}), 429
-    user = User.query.filter_by(username=username).first()
+    user = _find_by_login_name(data.get("username"))
     if (not user or bool(user.is_app_admin) != app_admin
             or not verify_password(password, user.password_hash)):
         otp_service.record_ip_hit(ip, "login")
-        return jsonify({"error": "Wrong username or password."}), 401
+        return jsonify({"error": WRONG_LOGIN_MESSAGE if not app_admin
+                        else "Wrong username or password."}), 401
     return _finish_login(user)
 
 
@@ -232,8 +263,10 @@ def _display_name_error(new_name):
     """Anyone can change their own display name (My Profile); a clan admin can also rename
     people on the Members page. It has to differ from the username. Returns the response
     to send, or None."""
-    if new_name and new_name == g.user.username:
-        return jsonify({"error": "Your display name should be different from your username."}), 400
+    if new_name and (new_name == g.user.username
+                     or (g.user.email and new_name.lower() == g.user.email.lower())):
+        return jsonify({"error": "Your display name should be different from your username "
+                                 "and email. Use the name your family knows you by."}), 400
     return None
 
 
