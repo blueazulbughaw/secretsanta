@@ -824,6 +824,16 @@ $menuBtn.onclick = toggleSidebar;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
 $sidebarOverlay.onclick = closeSidebar;
 
+// Enter (or "Go" on a phone keyboard) in a field on the signed-out screens presses that
+// screen's main button - those screens aren't <form>s, so it used to do nothing at all.
+$app.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.defaultPrevented || $shell.classList.contains("authed")) return;
+  const t = e.target;
+  if (t.tagName !== "INPUT" || t.type === "checkbox") return;
+  const btn = $app.querySelector(".btn-primary");
+  if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+});
+
 // ---------- boot ----------
 async function boot() {
   // /auth/me is a plain 200 whether or not there's a session (never a 401 here - an
@@ -988,7 +998,8 @@ function pageLogin() {
     ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
     <div id="msg"></div>
     <button class="btn btn-primary" id="loginBtn">Sign In</button>
-    <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your password? Get a text code</a></p>
+    <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
+    <p class="login-link muted" id="askAdminRow" hidden>Forgot your username or password? Ask your clan admin to reset it.</p>
     <p class="login-link">New here? <a href="#" id="joinClanBtn">Join with a clan code</a></p>
 
     <p class="muted center" style="font-size:.78rem;margin-top:1.5rem">
@@ -1014,7 +1025,10 @@ function pageLogin() {
   // The app admin can turn texted codes off for everyone (All Clans > Sign-in)
   api.get("/auth/options").then(o => {
     const row = document.getElementById("useCodeRow");
-    if (row && !o.phone_login) row.hidden = true;
+    if (row && !o.phone_login) {
+      row.hidden = true;
+      document.getElementById("askAdminRow").hidden = false;   // never a dead end
+    }
   }).catch(() => {});
   document.getElementById("joinClanBtn").onclick = (e) => { e.preventDefault(); pageJoinClan(); };
   // Starting a brand-new clan isn't on this page (one button, two links - senior-friendly);
@@ -1255,6 +1269,13 @@ function pagePhoneEntry() {
   };
 }
 
+// A phone number shown on screen with all but its last 4 digits hidden: "•••-•••-0100".
+// Keep in sync with maskedPhone() in templates/sms_optin.html.
+function maskedPhone(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return `•••-•••-${digits.slice(-4)}`;
+}
+
 // The second step of signing in with a texted code (the password is always one tap away).
 // Only reached once /auth/send-code has already confirmed the number is on an account - a
 // number that isn't errors out on pagePhoneEntry() instead (NO_ACCOUNT_MESSAGE server-side),
@@ -1263,7 +1284,7 @@ function pageCodeEntry(phone, phone_country) {
   render("", `
     <div class="center" style="margin-top:2rem"><div style="font-size:3rem">💬</div></div>
     <h2 class="center">Enter your sign-in code</h2>
-    <p class="muted center">We've texted a 6-digit code to it. It expires in 10 minutes.</p>
+    <p class="muted center">We've texted a 6-digit code to your phone number ending in <strong>${esc(maskedPhone(phone))}</strong>. It expires in 10 minutes.</p>
     <label for="code">Sign-in code</label>
     <input id="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
     <div id="msg"></div>
@@ -1336,6 +1357,15 @@ function pageRegister(username) {
     <input id="regName" maxlength="120" autocomplete="name" placeholder="e.g. Lola Mimi or Uncle Bob">
     <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">This is the name your clan sees. It has to be different from your username. You can change it later on My Profile.</p>
     ${passwordFieldHTML("regPassword", "Create Password", { confirm: true })}
+    <label for="regPhone">Mobile phone number <span class="muted">(optional)</span></label>
+    <div class="phone-field">
+      ${countrySelectHTML("regPhoneCountry")}
+      <input id="regPhone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">
+    </div>
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Only if you want to sign in with a texted code instead of your password. Nobody in your clan sees it.</p>
+    <label for="regEmail">Email <span class="muted">(optional)</span></label>
+    <input id="regEmail" type="email" inputmode="email" maxlength="255" autocomplete="email" autocapitalize="none" spellcheck="false">
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">So your clan admin can reach you. Nobody else in your clan sees it.</p>
     ${joining ? "" : `
     <label for="regClan">Clan Name</label>
     <input id="regClan" maxlength="120" placeholder="e.g. The Cedeno Family">
@@ -1354,6 +1384,9 @@ function pageRegister(username) {
         username,
         full_name: document.getElementById("regName").value,
         password: document.getElementById("regPassword").value,
+        phone: document.getElementById("regPhone").value.trim(),
+        phone_country: document.getElementById("regPhoneCountry").value,
+        email: document.getElementById("regEmail").value.trim(),
         clan_name: clanName,
       });
       if (joining) {
@@ -1833,7 +1866,7 @@ function pageHelp() {
     `Tap a question to see the answer. Still stuck? Ask your clan admin - they can help with anything here.`, [
     { title: "Signing in", items: [
       ["I forgot my password. What do I do?", S(
-        `On the sign-in page, tap ${B("Forgot your password? Get a text code")}.`,
+        `On the sign-in page, tap ${B("Forgot your username or password? Get a text code")}.`,
         `Type your phone number, tick the box, and we'll text you a sign-in code.`,
         `Type the code. You're in! Then go to ${B("Settings")} to choose a new password.`) +
         `<p>No phone number on your account? Ask your clan admin to give you a temporary password.</p>`],
@@ -1949,7 +1982,7 @@ route(/^\/admin\/tutorials$/, () => {
       ["Someone hasn't added any gifts yet.", `<p>If the event has a "Last day to add wishlist gifts", the app reminds people with an empty wishlist each morning, and sends you the list of who's missing.</p>`],
     ] },
     { title: "Helping someone", items: [
-      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Reset Password")} in their row, and give them the temporary password it shows.</p>`],
+      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your username or password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Reset Password")} in their row, and give them the temporary password it shows.</p>`],
       ["How do I fix someone's name, phone or household?", `<p>Go to ${B("Members")}, change it in their row, and tap that row's ${B("Save")} (it lights up once something has changed).</p>`],
     ] },
     { title: "Clan rules", items: [
@@ -2019,6 +2052,7 @@ function pageNoFamily() {
 }
 
 // Asked to join a clan with its code, and a clan admin hasn't let them in yet
+const WAITING_CHECK_MS = 15000;
 function pageWaitingForApproval() {
   const names = ME.pending_families.map(f => f.name);
   render("My Dashboard", `
@@ -2026,13 +2060,23 @@ function pageWaitingForApproval() {
       <div style="font-size:3rem" aria-hidden="true">⏳</div>
       <h2>Waiting for your clan admin</h2>
       <p>You've asked to join <strong>${esc(names.join(", "))}</strong>.</p>
-      <p class="muted">Once your clan admin lets you in, you'll see everything here. Check back soon.</p>
+      <p class="muted">You don't need to do anything. Keep this page open: it checks by itself, and as soon as your clan admin lets you in, everything shows up here.</p>
       <button class="btn btn-primary" id="checkAgainBtn">Check Again</button>
       <p class="login-link"><a href="#" id="otherCodeLink">Use a different clan code</a></p>
     </section>
     ${profileStarted() ? "" : profileStepCard().replace("1. Set up your profile", "While you wait: set up your profile")}
   `);
   document.getElementById("checkAgainBtn").onclick = () => boot();
+  // Checks on its own while this page is showing, so nobody has to keep tapping
+  const timer = setInterval(async () => {
+    if (!document.getElementById("checkAgainBtn")) return clearInterval(timer);   // left the page
+    if (document.hidden) return;
+    try {
+      const me = await api.get("/auth/me");
+      const answered = me.families.length > 0 || me.pending_families.length !== ME.pending_families.length;
+      if (answered && document.getElementById("checkAgainBtn")) { clearInterval(timer); boot(); }
+    } catch (_) { /* offline for a moment - try again next time */ }
+  }, WAITING_CHECK_MS);
   document.getElementById("otherCodeLink").onclick = (e) => { e.preventDefault(); pageNoFamily(); };
 }
 

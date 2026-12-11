@@ -133,7 +133,7 @@
 
     <div id="step2">
       <h2>Enter your code</h2>
-      <p class="muted">We've texted a 6-digit code to it. It expires in 10 minutes.</p>
+      <p class="muted">We've texted a 6-digit code to your phone number ending in <strong id="maskedPhone"></strong>. It expires in 10 minutes.</p>
       <label for="code">Sign-in code</label>
       <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="max-width:140px;letter-spacing:.3em;text-align:center">
       <div>
@@ -184,6 +184,9 @@
           .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
           .then(function (res) {
             if (!res.ok) return showMsg(res.data.error || "Something went wrong. Please try again.", "error");
+            // Same as maskedPhone() in static/js/app.js: only the last 4 digits show
+            document.getElementById("maskedPhone").textContent =
+              "•••-•••-" + phone.replace(/\D/g, "").slice(-4);
             document.getElementById("step1").style.display = "none";
             document.getElementById("step2").style.display = "block";
             document.getElementById("code").focus();

@@ -2,12 +2,20 @@
 Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS PWA.
 - Follow ARCHITECTURE.md exactly (structure, endpoints, roles).
 - Schema of record is schema.sql; models live in app/models.py. Use Flask-Migrate for changes.
-- Sign-in page = ONE button (Sign In) and two plain links: "Forgot your password? Get a text
-  code" and "New here? Join with a clan code". Starting a new clan is NOT on it (removed at the
+- Sign-in page = ONE button (Sign In) and two plain links: "Forgot your username or password?
+  Get a text code" (renamed at the user's request: the code needs no username, so it also
+  rescues a forgotten username; when texted codes are off it becomes plain text "...Ask your
+  clan admin to reset it." - never a dead end) and "New here? Join with a clan code". Enter /
+  the phone keyboard's "Go" presses the main (.btn-primary) button on every signed-out screen
+  (the keydown listener on $app in app.js - they aren't <form>s). The code-entry step shows
+  the number masked, "•••-•••-0100" (`maskedPhone`, also in sms_optin.html) - never in full.
+  Sign-up (pageRegister) asks Display Name, password, then an OPTIONAL mobile number ("Only if
+  you want to sign in with a texted code") and OPTIONAL email (for the clan admin) - added at
+  the user's request; neither is shown to other members. Starting a new clan is NOT on it (removed at the
   user's request) - send that person the /register link, which asks for a Clan Name (required)
   and makes them its clan admin; registering through a join link/code asks no clan name.
 - Auth: username/password is the primary sign-in (POST /auth/login-password). "Forgot your
-  password? Get a text code" is phone-first and needs no username - a family member who's forgotten their
+  username or password? Get a text code" is phone-first and needs no username - a family member who's forgotten their
   password (the actual problem this solves) still remembers their own phone number: enter it
   + an unchecked SMS-consent checkbox, POST /auth/send-code, then /auth/verify-otp. A code is
   only ever sent when asked for. /auth/send-code deliberately DOES say whether a number is on
@@ -149,7 +157,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   drawn now!" for these.
 - Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
   Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
-  off for everyone and hides the "Forgot your password? Get a text code" link on the SPA sign-in (GET
+  off for everyone and hides the "Forgot your username or password? Get a text code" link on the SPA sign-in (GET
   /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
   `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use
   a code if any of their clans allows it. send-code AND verify-otp both enforce this. The

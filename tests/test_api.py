@@ -117,6 +117,29 @@ def test_register_needs_a_display_name_that_isnt_just_the_username(app):
     assert r.status_code == 200 and r.get_json()["user"]["full_name"] == "Fine Person"
 
 
+def test_register_saves_optional_phone_and_email_and_blank_ones_are_fine(app):
+    from app.models import User
+    c = app.test_client()
+    r = c.post("/api/auth/register", json={
+        "username": "withphone", "password": PASSWORD, "full_name": "Phone Person",
+        "phone": "(818) 555-0142", "phone_country": "US", "email": "Phone.Person@Example.com"})
+    assert r.status_code == 200
+    u = User.query.filter_by(username="withphone").first()
+    assert u.phone == "+18185550142" and u.email == "phone.person@example.com"
+    # The sign-up form always sends both fields, empty when skipped
+    r = app.test_client().post("/api/auth/register", json={
+        "username": "nophone", "password": PASSWORD, "full_name": "No Phone",
+        "phone": "", "phone_country": "US", "email": ""})
+    assert r.status_code == 200
+    u = User.query.filter_by(username="nophone").first()
+    assert u.phone is None and u.email is None
+    # Someone else's number is refused plainly
+    r = app.test_client().post("/api/auth/register", json={
+        "username": "dupphone", "password": PASSWORD, "full_name": "Dup",
+        "phone": "8185550142", "phone_country": "US"})
+    assert r.status_code == 409 and "phone number" in r.get_json()["error"]
+
+
 def test_register_requires_password(app):
     c = app.test_client()
     r = c.post("/api/auth/register",
