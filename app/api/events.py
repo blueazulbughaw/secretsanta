@@ -101,6 +101,8 @@ def create_event(family_id):
         use_codenames=parse_bool(data.get("use_codenames"), "Codenames"),
         allow_same_household=parse_bool(data.get("allow_same_household"), "Same-household matches"),
         live_draw=parse_bool(data.get("live_draw"), "Live draw"),
+        # Older callers that don't send it keep dish sign-up on, as it always was
+        dishes_enabled=parse_bool(data["dishes_enabled"], "Dishes") if "dishes_enabled" in data else True,
         status="open", created_by=g.user.id,
     )
     _apply_details(ev, data)
@@ -181,6 +183,8 @@ def update_event(event_id):
         ev.allow_same_household = parse_bool(data["allow_same_household"], "Same-household matches")
     if "live_draw" in data:
         ev.live_draw = parse_bool(data["live_draw"], "Live draw")
+    if "dishes_enabled" in data:
+        ev.dishes_enabled = parse_bool(data["dishes_enabled"], "Dishes")
     _apply_details(ev, data)
     if "game_master_id" in data:
         # The game master is picked from the people joining, and can change after the draw.

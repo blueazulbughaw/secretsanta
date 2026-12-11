@@ -201,6 +201,8 @@ class Event(db.Model):
     # Live draw: everyone's sitting together; when the clan admin draws names, every phone
     # with the app open counts down together and shows each person's giftee at reveal_at.
     live_draw = db.Column(db.Boolean, nullable=False, default=False)
+    # "People bring dishes to share" (event form): off = no Dishes to bring card, no sign-ups
+    dishes_enabled = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
     reveal_at = db.Column(db.DateTime)
     status = db.Column(db.String(12), nullable=False, default="open")
     matched_at = db.Column(db.DateTime)
@@ -225,6 +227,7 @@ class Event(db.Model):
             "use_codenames": self.use_codenames,
             "allow_same_household": self.allow_same_household,
             "live_draw": self.live_draw,
+            "dishes_enabled": self.dishes_enabled,
             "status": self.status,
         }
 

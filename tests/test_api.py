@@ -1264,6 +1264,27 @@ def test_dish_signup_is_open_before_and_after_the_draw_one_entry_many_dishes(app
     assert [d["name"] for d in bob.get(url).get_json()[0]["dishes"]] == ["Lumpia"]
 
 
+def test_clan_admin_chooses_whether_people_bring_dishes(app, users):
+    fam, admin, bob = users["_family"], users[ADMIN_USER], users[BOB_USER]
+    members = admin.get(f"/api/families/{fam['id']}/members").get_json()
+    everyone = {"user_ids": [m["user"]["id"] for m in members]}
+    # Ticked off on the event form: no dish sign-up at all
+    ev = admin.post(f"/api/families/{fam['id']}/events", json={
+        "name": "No food", "event_date": future_date(30), "dishes_enabled": False}).get_json()["event"]
+    assert ev["dishes_enabled"] is False
+    admin.put(f"/api/events/{ev['id']}/participants", json=everyone)
+    r = bob.put(f"/api/events/{ev['id']}/dishes/mine", json={"dishes": ["Pancit"]})
+    assert r.status_code == 400 and "dishes" in r.get_json()["error"]
+    # Turned on later from Edit Event: sign-up opens
+    r = admin.patch(f"/api/events/{ev['id']}", json={"dishes_enabled": True})
+    assert r.status_code == 200 and r.get_json()["event"]["dishes_enabled"] is True
+    assert bob.put(f"/api/events/{ev['id']}/dishes/mine", json={"dishes": ["Pancit"]}).status_code == 200
+    # An event made without saying keeps dishes on, as before
+    old = admin.post(f"/api/families/{fam['id']}/events",
+                     json={"name": "Old way", "event_date": future_date(40)}).get_json()["event"]
+    assert old["dishes_enabled"] is True
+
+
 def test_only_joiners_add_dishes_and_deleting_an_event_removes_them(users):
     admin, bob = users[ADMIN_USER], users[BOB_USER]
     fam = users["_family"]

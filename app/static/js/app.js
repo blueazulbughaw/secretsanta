@@ -577,7 +577,7 @@ function myWishCard(item, eventId, rank, readOnly = false) {
   if (!readOnly) {
     card.querySelector("[data-edit]").onclick = () => go(`/events/${eventId}/wishlist/${item.id}/edit`);
     card.querySelector("[data-del]").onclick = async () => {
-      if (!confirm("Remove this gift from your list?")) return;
+      if (!(await askFirst("Remove this gift from your list?"))) return;
       try { await api.del(`/wishlists/${item.id}`); navigate(); }
       catch (e) { showError(e); }
     };
@@ -729,6 +729,12 @@ function confirmDialog({ title, html, okLabel = "Yes", cancelLabel = "Cancel" })
     document.body.append(box);
     box.querySelector("[data-cancel]").focus();   // a stray Enter/tap-through cancels
   });
+}
+
+// A plain "are you sure?" in the app's own popup (never the browser's grey confirm() box,
+// which shows the site address and tiny buttons). Cancel is focused, like confirmDialog.
+function askFirst(text, okLabel = "Yes") {
+  return confirmDialog({ title: "Are you sure?", html: `<p>${esc(text)}</p>`, okLabel, cancelLabel: "No, Go Back" });
 }
 
 // A clan admin's "please add to your wishlist" nudge pops up over whatever page is open
@@ -1388,9 +1394,9 @@ function joinQrSrc(familyId, code) { return `/api/families/${familyId}/join-qr.p
 // "Share Registration Link": the phone's own share sheet (Messages, WhatsApp, email...)
 // where there is one, otherwise copy the link. Closing the share sheet isn't an error.
 // Messages go in #copyMsg.
-async function shareJoinLink(clanName, code) {
+async function shareJoinLink(clanName, code, msgId = "copyMsg") {
   const url = joinUrl(code);
-  const say = (text) => { document.getElementById("copyMsg").innerHTML = alertBox(text, true); };
+  const say = (text) => { document.getElementById(msgId).innerHTML = alertBox(text, true); };
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); say("Link copied!"); }
     catch (e) { say(url); }
@@ -1949,29 +1955,30 @@ route(/^\/admin\/tutorials$/, () => {
     `Step-by-step help for running your clan. Everything starts from ${B("Manage My Clan")} in the menu.`, [
     { title: "Getting your family in", items: [
       ["How do I invite my family?", S(
-        `Go to ${B("Manage My Clan")}. The last card has your clan's registration link and QR code.`,
+        `Go to ${B("Manage My Clan")}. While your clan is new, the "Getting started" card at the top has a ${B("Share Registration Link")} button. It's also in the last card, with a QR code.`,
         `Tap ${B("Share Registration Link")} to send it by text, WhatsApp or email - or let someone scan the QR code with their phone camera.`,
         `They make an account. You'll get a notice, and they wait for you.`,
         `Go to ${B("Members")} and tap ${B("Let In")} beside their name under "Waiting for approval".`)],
       ["Someone isn't good with phones. Can I make their account for them?", S(
         `Go to ${B("Members")}.`,
-        `Fill in the "Add a member" card (Display Name, Username, and phone if you have it), then tap ${B("Add Member")}.`,
-        `Write down the username and temporary password it shows you and give them to the person. They'll pick their own password the first time they sign in.`)],
+        `Fill in the "Add a member" card (Display Name, plus their email or phone if you have it), then tap ${B("Add Member")}.`,
+        `A box shows their sign-in details. Tap ${B("Send Them Their Sign-In Details")} to text or email them. They'll pick their own password the first time they sign in.`)],
       ["The registration link got shared with the wrong person.", `<p>On ${B("Manage My Clan")}, tap ${B("Make a New Code")}. The old link and code stop working right away. Share the new one with your family.</p>`],
-      ["How do I make someone else a clan admin too?", `<p>Go to ${B("Members")}, tick the ${B("Admin")} box in their row, and tap that row's ${B("Save")}.</p>`],
+      ["How do I make someone else a clan admin too?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, tick ${B("Clan admin")}, and tap ${B("Save Changes")}.</p>`],
     ] },
     { title: "Households", items: [
       ["What is a household and why does it matter?", `<p>A household is people who live together (for example, a couple and their kids). When names are drawn, nobody gets someone from their own household - so you won't just buy for your spouse.</p>`],
       ["How do I set up households?", S(
         `Go to ${B("Households")}, type a name (like "Lola's House") and tap ${B("Add Household")}.`,
-        `Go to ${B("Members")}, pick each person's household in their row, and tap ${B("Save")}.`) +
+        `Go to ${B("Members")}, tap ${B("Edit")} beside each person, pick their household, and tap ${B("Save Changes")}.`) +
         `<p>Everyone in an event needs a household before names can be drawn. Members can also pick their own on My Profile.</p>`],
     ] },
     { title: "Events and drawing names", items: [
       ["How do I start an event?", S(
         `Go to ${B("Manage Events")} and tap ${B("+ Create an Event")}.`,
-        `Give it a name and date. The rest (place, gift amount, last day to add gifts, theme) is optional.`,
+        `Give it a name and date. Tick ${B("People bring dishes to share")} if it's a potluck.`,
         `Under "Who's joining?", tick everyone taking part.`,
+        `Want a time, place, theme or gift amount? Tap ${B("More options")}. It's all optional.`,
         `Tap ${B("Create Event")}.`)],
       ["How do I draw names?", S(
         `Open the event (from ${B("Manage Events")} or your dashboard).`,
@@ -1997,8 +2004,8 @@ route(/^\/admin\/tutorials$/, () => {
       ["Someone hasn't added any gifts yet.", `<p>If the event has a "Last day to add wishlist gifts", the app reminds people with an empty wishlist each morning, and sends you the list of who's missing.</p>`],
     ] },
     { title: "Helping someone", items: [
-      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your username or password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Reset Password")} in their row, and give them the temporary password it shows.</p>`],
-      ["How do I fix someone's name, phone or household?", `<p>Go to ${B("Members")}, change it in their row, and tap that row's ${B("Save")} (it lights up once something has changed).</p>`],
+      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your username or password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Edit")} beside their name, then ${B("Reset Password")}, and tap ${B("Send Them Their Sign-In Details")}.</p>`],
+      ["How do I fix someone's name, email, phone or household?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, change it, and tap ${B("Save Changes")}.</p>`],
     ] },
     { title: "Clan rules", items: [
       ["What do the switches on Manage My Clan do?", `<p>They save as soon as you tick them:</p><ul>
@@ -2238,7 +2245,7 @@ route(/^\/$/, async () => {
 
   render("My Dashboard", sections.join(""));
   $app.querySelectorAll("[data-del-ann]").forEach(b => b.onclick = async () => {
-    if (!confirm("Delete this announcement?")) return;
+    if (!(await askFirst("Delete this announcement?"))) return;
     await api.del(`/announcements/${b.dataset.delAnn}`);
     navigate();
   });
@@ -2272,7 +2279,7 @@ function mountDishes(el, ev, initial) {
     el.querySelectorAll("[data-edit-dishes]").forEach(b => b.onclick = editor);
     const remove = el.querySelector("[data-remove-dishes]");
     if (remove) remove.onclick = async () => {
-      if (!confirm("Remove all of your dishes from the list?")) return;
+      if (!(await askFirst("Remove all of your dishes from the list?"))) return;
       try { entries = await api.del(`/events/${ev.id}/dishes/mine`); view(); }
       catch (e) { msg(alertBox(e.message)); }
     };
@@ -2403,7 +2410,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
       <h2>Your Giftee is</h2>
       <p class="giftee-name">${gifteeLink(ev, mine)}</p>
     </section>` : ""}
-    <section class="card" id="dishCard"></section>
+    ${ev.dishes_enabled ? `<section class="card" id="dishCard"></section>` : ""}
     <section class="card">
       <h2>Who's coming (${people.length})</h2>
       ${people.length
@@ -2471,13 +2478,13 @@ route(/^\/events\/(\d+)$/, async (id) => {
   };
   const archiveBtn = document.getElementById("archiveBtn");
   if (archiveBtn) archiveBtn.onclick = async () => {
-    if (!confirm("Archive this event? Everyone can still look at its messages, wishlists and dishes, but no one will be able to send messages, change wishlists, add dishes or edit it anymore. This can't be undone.")) return;
+    if (!(await askFirst("Archive this event? Everyone can still look at its messages, wishlists and dishes, but no one will be able to send messages, change wishlists, add dishes or edit it anymore. This can't be undone."))) return;
     try {
       await api.post(`/events/${id}/complete`);
       navigate();
     } catch (e) { showError(e); }
   };
-  mountDishes(document.getElementById("dishCard"), ev, dishes);
+  if (ev.dishes_enabled) mountDishes(document.getElementById("dishCard"), ev, dishes);
 });
 
 route(/^\/events\/(\d+)\/my-person$/, async (id) => {
@@ -3120,7 +3127,7 @@ route(/^\/announcements$/, async () => {
   const list = anns.length ? annTable(anns) : `<div class="card center"><p>No announcements yet.</p></div>`;
   render("Announcements", list);
   $app.querySelectorAll("[data-del-ann]").forEach(b => b.onclick = async () => {
-    if (!confirm("Delete this announcement?")) return;
+    if (!(await askFirst("Delete this announcement?"))) return;
     await api.del(`/announcements/${b.dataset.delAnn}`);
     navigate();
   });
@@ -3228,7 +3235,7 @@ route(/^\/app-admin$/, async () => {
   });
   $app.querySelectorAll("[data-open-clan]").forEach(b => b.onclick = () => switchClan(b.dataset.openClan));
   $app.querySelectorAll("[data-del-clan]").forEach(b => b.onclick = async () => {
-    if (!confirm(`Delete the clan "${b.dataset.name}"? This permanently erases it and everything in it (events, name draws, wishlists, messages, dishes, announcements, households). The people's accounts stay. It can't be undone.`)) return;
+    if (!(await askFirst(`Delete the clan "${b.dataset.name}"? This permanently erases it and everything in it (events, name draws, wishlists, messages, dishes, announcements, households). The people's accounts stay. It can't be undone.`))) return;
     try {
       await api.del(`/app-admin/clans/${b.dataset.delClan}`);
       if (ME.families.some(f => f.id === Number(b.dataset.delClan))) return boot();  // was one of mine
@@ -3236,7 +3243,7 @@ route(/^\/app-admin$/, async () => {
     } catch (e) { showError(e); window.scrollTo(0, 0); }
   });
   $app.querySelectorAll("[data-del-user]").forEach(b => b.onclick = async () => {
-    if (!confirm(`Delete ${b.dataset.name}'s account? This permanently erases it from every clan they're in, with their wishlists, messages and dishes. It can't be undone.`)) return;
+    if (!(await askFirst(`Delete ${b.dataset.name}'s account? This permanently erases it from every clan they're in, with their wishlists, messages and dishes. It can't be undone.`))) return;
     try {
       await api.del(`/app-admin/users/${b.dataset.delUser}`);
       navigate();
@@ -3303,7 +3310,7 @@ route(/^\/app-admin\/events$/, async () => {
     };
     const del = tr.querySelector("[data-del]");
     del.onclick = async () => {
-      if (!confirm(`Delete "${del.dataset.name}" (${del.dataset.clan})? This permanently erases it with its name draw, wishlists, messages, dishes and announcements. It can't be undone.`)) return;
+      if (!(await askFirst(`Delete "${del.dataset.name}" (${del.dataset.clan})? This permanently erases it with its name draw, wishlists, messages, dishes and announcements. It can't be undone.`))) return;
       try { await api.del(`/app-admin/events/${id}`); navigate(); }
       catch (e) { showError(e); window.scrollTo(0, 0); }
     };
@@ -3362,7 +3369,7 @@ route(/^\/app-admin\/users$/, async () => {
     };
     const reset = tr.querySelector("[data-reset]");
     if (reset) reset.onclick = async () => {
-      if (!confirm(`Give ${reset.dataset.name} a temporary password? They'll be signed out everywhere and asked to choose a new one when they sign in.`)) return;
+      if (!(await askFirst(`Give ${reset.dataset.name} a temporary password? They'll be signed out everywhere and asked to choose a new one when they sign in.`))) return;
       try {
         const r = await api.post(`/app-admin/users/${id}/reset-password`);
         document.getElementById("msg").innerHTML = alertBox(`${reset.dataset.name}'s temporary password: ${r.temp_password}`, true);
@@ -3371,7 +3378,7 @@ route(/^\/app-admin\/users$/, async () => {
     };
     const del = tr.querySelector("[data-del]");
     if (del) del.onclick = async () => {
-      if (!confirm(`Delete ${del.dataset.name}'s account? This permanently erases it from every clan they're in, with their wishlists, messages and dishes. It can't be undone.`)) return;
+      if (!(await askFirst(`Delete ${del.dataset.name}'s account? This permanently erases it from every clan they're in, with their wishlists, messages and dishes. It can't be undone.`))) return;
       try { await api.del(`/app-admin/users/${id}`); navigate(); }
       catch (e) { showError(e); window.scrollTo(0, 0); }
     };
@@ -3426,6 +3433,7 @@ route(/^\/admin$/, async () => {
   let joinCode = fam.join_code;
   const byName = (x, y) => x.localeCompare(y);
   render("Manage My Clan", `
+    ${gettingStartedCard(members, waiting, events)}
     ${waiting.length ? `
     <section class="card form-card" style="border-left:4px solid var(--yellow)">
       <h2>Waiting for you</h2>
@@ -3499,7 +3507,7 @@ route(/^\/admin$/, async () => {
     } catch (e) { box.checked = !box.checked; showError(e); }
   });
   document.getElementById("newCodeBtn").onclick = async () => {
-    if (!confirm("Make a new clan code? The old code and registration link stop working. Everyone already in the clan stays in.")) return;
+    if (!(await askFirst("Make a new clan code? The old code and registration link stop working. Everyone already in the clan stays in."))) return;
     try {
       const r = await api.post(`/families/${FAMILY.id}/join-code`);
       document.getElementById("joinCodeShown").textContent = r.join_code;
@@ -3510,86 +3518,64 @@ route(/^\/admin$/, async () => {
   };
   wireJoinQr(FAMILY.name, () => joinCode);
   document.getElementById("shareLinkBtn").onclick = () => shareJoinLink(FAMILY.name, joinCode);
+  const startShare = document.getElementById("startShareBtn");
+  if (startShare) startShare.onclick = () => shareJoinLink(FAMILY.name, joinCode, "startMsg");
 });
 
+// Top of Manage My Clan while a clan is new: the three jobs in order, each ticked once done.
+// Disappears when all three are done.
+function gettingStartedCard(members, waiting, events) {
+  const drawnEv = events.find(e => e.status === "matched" || e.status === "completed");
+  const openEv = events.find(e => e.status === "open");
+  const steps = [
+    { done: members.length > 1 || waiting.length > 0, title: "Invite your family",
+      text: members.length > 1 ? `${members.length - 1} ${members.length === 2 ? "person has" : "people have"} joined so far.`
+        : "Send them the registration link. You let each person in when they sign up.",
+      button: `<button class="btn btn-primary" id="startShareBtn">Share Registration Link</button><div id="startMsg"></div>` },
+    { done: events.length > 0, title: "Create your first event",
+      text: "Pick a name and a date, and tick who's joining.",
+      button: `<button class="btn btn-primary" onclick="go('/admin/events/new')">Create an Event</button>` },
+    { done: !!drawnEv, title: "Draw names",
+      text: "Once everyone has joined, open the event and tap Draw Names.",
+      button: openEv ? `<button class="btn btn-primary" onclick="go('/events/${openEv.id}')">Open ${esc(openEv.name)}</button>` : "" },
+  ];
+  if (steps.every(s => s.done)) return "";
+  const next = steps.findIndex(s => !s.done);
+  return `
+    <section class="card form-card next-step getting-started">
+      <p class="next-step-kicker">Getting started</p>
+      <ol class="start-steps">${steps.map((s, i) => `
+        <li class="${s.done ? "is-done" : i === next ? "is-next" : ""}">
+          <span class="start-mark" aria-hidden="true">${s.done ? "✓" : i + 1}</span>
+          <div>
+            <strong>${s.title}</strong>${s.done ? ' <span class="muted">Done</span>' : ""}
+            <p class="muted">${s.text}</p>
+            ${i === next ? s.button : ""}
+          </div>
+        </li>`).join("")}
+      </ol>
+    </section>`;
+}
+
 route(/^\/admin\/members$/, async () => {
-  const households = await api.get(`/families/${FAMILY.id}/households`);
-
-  const houseOpts = hid => `<option value="">—</option>` +
-    households.map(hh => `<option value="${hh.id}" ${hh.id === hid ? "selected" : ""}>${esc(hh.name)}</option>`).join("");
-
-  function memberRow(m) {
-    const tr = h(`<tr>
-      <td data-label="Display Name"><input data-name maxlength="120" value="${esc(m.user.full_name)}" title="${esc(m.user.full_name)}"></td>
-      <td data-label="Username"><input data-username maxlength="60" value="${esc(m.user.username)}" title="${esc(m.user.username)}" autocapitalize="none" autocomplete="off" spellcheck="false"></td>
-      <td data-label="Phone"><input data-phone type="tel" inputmode="tel" maxlength="30" value="${esc(m.user.phone || "")}" title="${esc(m.user.phone || "")}"></td>
-      <td data-label="Email"><input data-email type="email" maxlength="255" value="${esc(m.user.email || "")}" title="${esc(m.user.email || "")}"></td>
-      <td data-label="Household"><select data-house>${houseOpts(m.household_id)}</select></td>
-      <td data-label="Admin"><input type="checkbox" data-role ${m.role === "admin" ? "checked" : ""} aria-label="Clan admin"></td>
-      <td class="table-actions">
-        <button class="btn btn-secondary" data-save>Save</button>
-        <button class="btn btn-quiet" data-reset>Reset Password</button>
-        <button class="btn btn-quiet" data-remove>Remove</button>
-      </td>
-    </tr>`).firstElementChild;
-    wireRow(tr, m.membership_id);
-    return tr;
-  }
-
-  function wireRow(tr, membershipId) {
-    const msg = () => document.getElementById("msg");
-    // Every field in the row - Household and Clan admin too - is saved by the row's Save
-    // button, which lights up as soon as something in the row has changed.
-    const saveBtn = tr.querySelector("[data-save]");
-    const markChanged = () => { saveBtn.textContent = "Save"; saveBtn.disabled = false; saveBtn.classList.add("btn-unsaved"); };
-    tr.querySelectorAll("input, select").forEach(el => {
-      el.addEventListener("input", markChanged);
-      el.addEventListener("change", markChanged);
-    });
-    wireUsernameField(tr.querySelector("[data-username]"));
-    saveBtn.onclick = async () => {
-      const nameEl = tr.querySelector("[data-name]");
-      const userEl = tr.querySelector("[data-username]");
-      const phoneEl = tr.querySelector("[data-phone]");
-      const emailEl = tr.querySelector("[data-email]");
-      const houseEl = tr.querySelector("[data-house]");
-      const roleEl = tr.querySelector("[data-role]");
-      saveBtn.disabled = true;
-      try {
-        await api.patch(`/families/${FAMILY.id}/members/${membershipId}`, {
-          full_name: nameEl.value, username: userEl.value, phone: phoneEl.value, email: emailEl.value,
-          household_id: houseEl.value ? Number(houseEl.value) : null,
-          role: roleEl.checked ? "admin" : "member",
-        });
-        userEl.value = userEl.value.trim().toLowerCase();   // the server saves it tidied like this
-        nameEl.title = nameEl.value; userEl.title = userEl.value; phoneEl.title = phoneEl.value; emailEl.title = emailEl.value;
-        saveBtn.classList.remove("btn-unsaved");
-        saveBtn.textContent = "Saved ✓";
-        msg().innerHTML = alertBox(`Saved ${nameEl.value}.`, true);
-      } catch (err) { saveBtn.disabled = false; showError(err); }
-    };
-    tr.querySelector("[data-reset]").onclick = async () => {
-      if (!confirm("Reset this person's password? Their old password will stop working and they'll be signed out on every device.")) return;
-      try {
-        const r = await api.post(`/families/${FAMILY.id}/members/${membershipId}/reset-password`);
-        msg().innerHTML = alertBox(
-          `Password reset! New password: ${r.temp_password} (write this down, it won't be shown again). ` +
-          `They'll be asked to choose their own password next time they sign in.`, true);
-      } catch (err) { showError(err); }
-    };
-    tr.querySelector("[data-remove]").onclick = async () => {
-      if (!confirm("Remove this person from the clan? This can't be undone.")) return;
-      try {
-        await api.del(`/families/${FAMILY.id}/members/${membershipId}`);
-        tr.remove();
-      } catch (err) { showError(err); }
-    };
-  }
-
-  const [members, waiting] = await Promise.all([
+  const [households, members, waiting] = await Promise.all([
+    api.get(`/families/${FAMILY.id}/households`),
     api.get(`/families/${FAMILY.id}/members`),
     api.get(`/families/${FAMILY.id}/join-requests`),
   ]);
+  const houseOpts = hid => `<option value="">Not in a household yet</option>` +
+    households.map(hh => `<option value="${hh.id}" ${hh.id === hid ? "selected" : ""}>${esc(hh.name)}</option>`).join("");
+  const byName = (x, y) => (x.user.full_name || "").localeCompare(y.user.full_name || "");
+
+  // A plain list - nothing here can be changed by accident; each person has ONE Edit button
+  const memberRow = (m) => `
+    <tr>
+      <td data-label="Display Name"><strong>${esc(m.user.full_name || m.user.username)}</strong>${m.role === "admin" ? ' <span class="status-tag">Clan admin</span>' : ""}</td>
+      <td data-label="Signs in with">${esc(m.user.email || m.user.username)}</td>
+      <td data-label="Household">${esc(m.household_name || "—")}</td>
+      <td class="table-actions"><button class="btn btn-secondary btn-row" data-edit="${m.membership_id}">Edit</button></td>
+    </tr>`;
+
   render("Members", `
     <div id="msg"></div>
     ${waiting.length ? `
@@ -3597,83 +3583,170 @@ route(/^\/admin\/members$/, async () => {
       <h2>Waiting for approval</h2>
       <p class="muted" style="margin-top:0">They used the clan code. They can't see anything in the clan until you let them in.</p>
       <ul class="name-list">${waiting.map(w => `
-        <li><span>${esc(w.user.display_name)} <span class="muted">(${esc(w.user.username)})</span></span>
+        <li><span>${esc(w.user.display_name)} <span class="muted">(${esc(w.user.email || w.user.username)})</span></span>
         <span class="row-actions">
-          <button class="btn btn-primary btn-row" data-approve="${w.id}">Let In</button>
+          <button class="btn btn-green btn-row" data-approve="${w.id}">Let In</button>
           <button class="btn btn-quiet btn-row" data-decline="${w.id}" data-name="${esc(w.user.display_name)}">Decline</button>
         </span></li>`).join("")}</ul>
     </section>` : ""}
     <section class="card inline-form">
       <h2>Add a member</h2>
       <div class="inline-form-row">
-        <div><label for="newName">Display Name</label><input id="newName" maxlength="120"></div>
-        <div><label for="newUsername">Username</label><input id="newUsername" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="letters and numbers"></div>
-        <div><label for="newPhone">Phone (optional)</label>
+        <div><label for="newName">Display Name</label><input id="newName" maxlength="120" placeholder="e.g. Lola Mimi"></div>
+        <div class="field-wide"><label for="newPhone">Phone (optional)</label>
           <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
         </div>
-        <div><label for="newEmail">Email (optional)</label><input id="newEmail" type="email" maxlength="255"></div>
+        <div><label for="newEmail">Email (optional)</label><input id="newEmail" type="email" maxlength="255" autocapitalize="none" spellcheck="false"></div>
         <div><label for="newHouse">Household</label><select id="newHouse">${houseOpts(null)}</select></div>
         <label class="inline-check"><input type="checkbox" id="newAdmin"> Clan admin</label>
-        <button class="btn btn-primary" id="addMemberBtn">Add Member</button>
+        <button class="btn btn-green" id="addMemberBtn">Add Member</button>
       </div>
       <div id="addMsg"></div>
-      <p class="muted" style="margin:.5rem 0 0;font-size:.8rem">Adds their account directly — you'll get a password to give them. Leave the username blank and one is made from the display name. Who joins which event is set on the event.</p>
+      <p class="muted" style="margin:.5rem 0 0;font-size:.8rem">Easier for most people: share the registration link from Manage My Clan so they sign up themselves. Adding them here gives you a password to send them; with an email they sign in with that. Who joins which event is set on the event.</p>
     </section>
 
-        <div class="table-wrap">
+    <div class="table-wrap">
       <table class="data" id="membersTable">
-        <colgroup>
-          <col style="width:14%"><col style="width:12%"><col style="width:12%"><col style="width:19%">
-          <col style="width:13%"><col style="width:7%"><col style="width:23%">
-        </colgroup>
-        <thead><tr>
-          <th>Display Name</th><th>Username</th><th>Phone</th><th>Email</th><th>Household</th>
-          <th>Admin</th><th></th>
-        </tr></thead>
-        <tbody></tbody>
+        <thead><tr><th>Display Name</th><th>Signs in with</th><th>Household</th><th></th></tr></thead>
+        <tbody>${members.sort(byName).map(memberRow).join("")}</tbody>
       </table>
     </div>
-
   `, { wide: true });
-  const tbody = $app.querySelector("#membersTable tbody");
+
   $app.querySelectorAll("[data-approve]").forEach(b => b.onclick = async () => {
     try { await api.post(`/families/${FAMILY.id}/join-requests/${b.dataset.approve}/approve`); navigate(); }
     catch (e) { showError(e); }
   });
   $app.querySelectorAll("[data-decline]").forEach(b => b.onclick = async () => {
-    if (!confirm(`Decline ${b.dataset.name}? They won't be let in, and can ask again with the clan code.`)) return;
+    if (!(await askFirst(`Decline ${b.dataset.name}? They won't be let in, and can ask again with the clan code.`, "Yes, Decline"))) return;
     try { await api.post(`/families/${FAMILY.id}/join-requests/${b.dataset.decline}/decline`); navigate(); }
     catch (e) { showError(e); }
   });
-  members.forEach(m => tbody.append(memberRow(m)));
+  $app.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
+    const m = members.find(x => x.membership_id === Number(b.dataset.edit));
+    openMemberEditor(m, houseOpts);
+  });
 
-  wireUsernameField(document.getElementById("newUsername"));
   document.getElementById("addMemberBtn").onclick = async () => {
+    const btn = document.getElementById("addMemberBtn");
+    btn.disabled = true;
     try {
       const r = await api.post(`/families/${FAMILY.id}/members`, {
         full_name: document.getElementById("newName").value,
-        username: document.getElementById("newUsername").value,
         phone: document.getElementById("newPhone").value,
         phone_country: document.getElementById("newPhoneCountry").value,
         email: document.getElementById("newEmail").value,
         household_id: document.getElementById("newHouse").value ? Number(document.getElementById("newHouse").value) : null,
         role: document.getElementById("newAdmin").checked ? "admin" : "member",
       });
-      document.getElementById("addMsg").innerHTML = alertBox(
-        `Added! Username: ${r.username} — Password: ${r.temp_password} (write this down, it won't be shown again)`, true);
-      document.getElementById("newName").value = "";
-      document.getElementById("newUsername").value = "";
-      document.getElementById("newPhone").value = "";
-      document.getElementById("newPhoneCountry").value = "US";
-      document.getElementById("newEmail").value = "";
-      document.getElementById("newHouse").value = "";
-      document.getElementById("newAdmin").checked = false;
-      tbody.append(memberRow({
-        membership_id: r.membership_id, role: r.role, household_id: r.household_id, user: r.user,
-      }));
-    } catch (e) { showError(e); }
+      await showSignInDetails(r.user.full_name, r.user.email || r.username, r.temp_password, true);
+      navigate();
+    } catch (e) { showError(e); btn.disabled = false; }
   };
 });
+
+// One person's details in a popup (Members page > Edit): Save Changes, and - set apart below -
+// Reset Password and Remove from Clan, each asking first.
+function openMemberEditor(m, houseOpts) {
+  const u = m.user;
+  const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <div class="popup-card popup-form">
+      <h2 id="editTitle">${esc(u.full_name || u.username)}</h2>
+      <label for="edName">Display Name</label>
+      <input id="edName" maxlength="120" value="${esc(u.full_name)}">
+      <label for="edEmail">Email</label>
+      <input id="edEmail" type="email" maxlength="255" value="${esc(u.email || "")}" autocapitalize="none" spellcheck="false">
+      <label for="edPhone">Phone</label>
+      <div class="phone-field">${countrySelectHTML("edPhoneCountry", guessCountryIso(u.phone))}<input id="edPhone" type="tel" inputmode="tel" maxlength="30" value="${esc(nationalPartOf(u.phone))}"></div>
+      <label for="edUsername">Username</label>
+      <input id="edUsername" maxlength="60" value="${esc(u.username)}" autocapitalize="none" autocomplete="off" spellcheck="false">
+      <label for="edHouse">Household</label>
+      <select id="edHouse">${houseOpts(m.household_id)}</select>
+      <div class="check-row"><input type="checkbox" id="edAdmin" ${m.role === "admin" ? "checked" : ""}><label for="edAdmin" style="margin:0">Clan admin</label></div>
+      <div id="edMsg"></div>
+      <button class="btn btn-green" data-save>Save Changes</button>
+      <button class="btn btn-quiet" data-close>Cancel</button>
+      <div class="popup-danger">
+        <button class="btn btn-quiet" data-reset>Reset Password</button>
+        <button class="btn btn-quiet" data-remove>Remove from Clan</button>
+      </div>
+    </div></div>`).firstElementChild;
+  document.body.append(box);
+  wireUsernameField(box.querySelector("#edUsername"));
+  const close = () => box.remove();
+  const say = (text, ok = false) => { box.querySelector("#edMsg").innerHTML = alertBox(text, ok); };
+  const base = `/families/${FAMILY.id}/members/${m.membership_id}`;
+  box.querySelector("[data-close]").onclick = close;
+  box.onclick = (e) => { if (e.target === box) close(); };
+  box.querySelector("#edName").focus();
+  box.querySelector("[data-save]").onclick = async () => {
+    const v = id => box.querySelector(id).value;
+    try {
+      await api.patch(base, {
+        full_name: v("#edName"), username: v("#edUsername"), email: v("#edEmail"),
+        phone: v("#edPhone"), phone_country: v("#edPhoneCountry"),
+        household_id: v("#edHouse") ? Number(v("#edHouse")) : null,
+        role: box.querySelector("#edAdmin").checked ? "admin" : "member",
+      });
+      close();
+      navigate();
+    } catch (e) { say(e.message); }
+  };
+  box.querySelector("[data-reset]").onclick = async () => {
+    if (!(await askFirst(`Give ${u.full_name || u.username} a new temporary password? Their old password stops working and they're signed out on every device.`, "Yes, Reset It"))) return;
+    try {
+      const r = await api.post(`${base}/reset-password`);
+      close();
+      await showSignInDetails(u.full_name, u.email || u.username, r.temp_password, false);
+    } catch (e) { say(e.message); }
+  };
+  box.querySelector("[data-remove]").onclick = async () => {
+    if (!(await askFirst(`Remove ${u.full_name || u.username} from the clan? This can't be undone.`, "Yes, Remove"))) return;
+    try {
+      await api.del(base);
+      close();
+      navigate();
+    } catch (e) { say(e.message); }
+  };
+}
+
+// After adding someone or resetting their password: their sign-in details in a popup, with ONE
+// button that opens the phone's share sheet (Messages, email...) with the message already
+// written - instead of "write this down". Resolves when closed.
+function showSignInDetails(name, login, password, isNew) {
+  const message = `Hi ${name}! ${isNew ? "Here's how to sign in to" : "Your new sign-in details for"} Secret Santa:\n` +
+    `Website: ${location.origin}\nSign in with: ${login}\nTemporary password: ${password}\n` +
+    `You'll choose your own password after you sign in.`;
+  return new Promise(resolve => {
+    const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
+      <div class="popup-card popup-form">
+        <div class="popup-icon" aria-hidden="true">${isNew ? "🎉" : "🔑"}</div>
+        <h2 id="detailsTitle">${isNew ? `${esc(name)} is added!` : "New password made"}</h2>
+        <p>Send ${esc(name)} these details. The password is only shown this once.</p>
+        <dl class="detail-list signin-details">
+          <dt>Website</dt><dd>${esc(location.host)}</dd>
+          <dt>Sign in with</dt><dd><strong>${esc(login)}</strong></dd>
+          <dt>Password</dt><dd><strong>${esc(password)}</strong></dd>
+        </dl>
+        <div id="sendMsg"></div>
+        <button class="btn btn-green" data-send>Send Them Their Sign-In Details</button>
+        <button class="btn btn-quiet" data-done>Done</button>
+      </div></div>`).firstElementChild;
+    document.body.append(box);
+    const done = () => { box.remove(); resolve(); };
+    box.querySelector("[data-done]").onclick = done;
+    box.querySelector("[data-send]").onclick = async () => {
+      const say = (t) => { box.querySelector("#sendMsg").innerHTML = alertBox(t, true); };
+      if (navigator.share) {
+        try { await navigator.share({ title: "Secret Santa sign-in", text: message }); return; }
+        catch (e) { if (e.name === "AbortError") return; }
+      }
+      try { await navigator.clipboard.writeText(message); say("Copied! Paste it into a text or email to them."); }
+      catch (_) { say("Copy the details above and send them by text or email."); }
+    };
+    box.querySelector("[data-send]").focus();
+  });
+}
 
 route(/^\/admin\/groups$/, async () => {
   const households = await api.get(`/families/${FAMILY.id}/households`);
@@ -3768,7 +3841,7 @@ function eventHasHappened(e) { return e.status === "completed" || e.event_date <
 
 // Permanently deletes an event after a confirmation, then runs `done`.
 async function deleteEvent(ev, done) {
-  if (!confirm(`Delete "${ev.name}"? This permanently erases the event and everything in it (name draw, wishlists, messages, dishes and its announcements) for everyone. It can't be undone.`)) return;
+  if (!(await askFirst(`Delete "${ev.name}"? This permanently erases the event and everything in it (name draw, wishlists, messages, dishes and its announcements) for everyone. It can't be undone.`))) return;
   try {
     await api.del(`/events/${ev.id}`);
     done();
@@ -3896,46 +3969,25 @@ async function renderEventForm(ev) {
     <label for="${id}">${label}${hint ? ` <span class="muted">${hint}</span>` : ""}</label>
     <textarea id="${id}" rows="3" maxlength="2000">${esc(value)}</textarea>`;
 
+  // The few things every event needs come first; everything optional waits under
+  // "More options" (open when editing, so nothing already set is hidden).
   render(editing ? "Edit Event" : "Create an Event", `
     <div id="msg"></div>
-    <label for="ename">Name</label>
-    <input id="ename" maxlength="120" value="${esc(editing ? ev.name : "")}">
+    <label for="ename">Event name</label>
+    <input id="ename" maxlength="120" value="${esc(editing ? ev.name : "")}" placeholder="e.g. Christmas 2026">
     <label for="edate">Date of the event</label>
     <input id="edate" type="date" value="${esc(editing ? ev.event_date : "")}">
-    <label for="etime">Time <span class="muted">(optional)</span></label>
-    <input id="etime" type="time" value="${esc(editing ? ev.event_time || "" : "")}">
     <label for="edeadline">Last day to add wishlist gifts <span class="muted">(optional)</span></label>
     <input id="edeadline" type="date" value="${esc(editing ? ev.wishlist_deadline || "" : "")}">
     <p class="muted field-hint">Until then, anyone with an empty wishlist gets a reminder every morning, and you get a list of who they are.</p>
-    <label for="eplace">Where <span class="muted">(optional)</span></label>
-    <input id="eplace" maxlength="255" value="${esc(editing ? ev.location : "")}">
-    <label for="etheme">Theme <span class="muted">(optional)</span></label>
-    <input id="etheme" maxlength="120" value="${esc(editing ? ev.theme : "")}">
-    <label for="egm">Game master <span class="muted">(optional, one of the people joining)</span></label>
-    <select id="egm"></select>
-    <label for="ebudget">Gift amount <span class="muted">(optional)</span></label>
-    <input id="ebudget" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(editing && ev.budget_amount ? ev.budget_amount : "")}">
-    <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">People get a reminder when a gift (with tax) is over this amount, or well under it.</p>
-
-    <h2 style="margin-top:1.5rem">Good to know</h2>
-    <p class="muted">Everyone in the clan sees these on the event page.</p>
-    ${textarea("erules", "Rules", editing ? ev.rules : "")}
-    ${textarea("ebring", "What to bring", editing ? ev.what_to_bring : "")}
-    ${textarea("eother", "Additional details", editing ? ev.other_info : "")}
+    <div class="check-row" style="margin-top:1rem"><input type="checkbox" id="edishes" ${editing && ev.dishes_enabled ? "checked" : ""}><label for="edishes" style="margin:0">People bring dishes to share</label></div>
+    <p class="muted switch-hint">Adds a "Dishes to bring" list to the event page, where everyone writes what food they're bringing.</p>
 
     ${locked ? `
     <div class="alert alert-ok" style="max-width:480px">🔒 Names are already drawn, so who's joining and the draw rules can't change. Use "Start Over" on the event page if you need to.</div>
     ` : `
-    <h2 style="margin-top:1.5rem">Draw rules</h2>
-    <label for="elimit">Wishlist size <span class="muted">(gifts each person can list)</span></label>
-    <input id="elimit" type="number" min="1" max="20" value="${editing ? ev.wishlist_limit : 5}">
-    <div class="check-row"><input type="checkbox" id="ecodes" ${editing && ev.use_codenames ? "checked" : ""}><label for="ecodes" style="margin:0">Use fun codenames instead of real names</label></div>
-    <div class="check-row"><input type="checkbox" id="esame" ${editing && ev.allow_same_household ? "checked" : ""}><label for="esame" style="margin:0">Allow matches within the same household</label></div>
-    <div class="check-row"><input type="checkbox" id="elive" ${editing && ev.live_draw ? "checked" : ""}><label for="elive" style="margin:0">Draw names together, live</label></div>
-    <p class="muted switch-hint">For when everyone's in the same room: when you tap Draw Names, every phone counts down together and shows each person their giftee at the same moment.</p>
-
     <h2 style="margin-top:1.5rem">Who's joining?</h2>
-    <p class="muted">Each event has its own wishlists and its own giftee/Secret Santa pairs, made only from the people checked here.</p>
+    <p class="muted">Only the people ticked here are in this event's name draw and see its wishlists.</p>
     <div class="picker-tools">
       <span class="muted" id="joinCount"></span>
       <button type="button" class="btn btn-quiet" id="pickAll">Select everyone</button>
@@ -3944,9 +3996,39 @@ async function renderEventForm(ev) {
     <div class="people-picker">${rows || `<p class="muted" style="padding:.6rem">No members in this clan yet.</p>`}</div>
     `}
 
+    <details class="more-options" ${editing ? "open" : ""}>
+      <summary>More options <span class="muted">(optional: time, place, theme, gift amount, rules...)</span></summary>
+      <label for="etime">Time</label>
+      <input id="etime" type="time" value="${esc(editing ? ev.event_time || "" : "")}">
+      <label for="eplace">Where</label>
+      <input id="eplace" maxlength="255" value="${esc(editing ? ev.location : "")}">
+      <label for="etheme">Theme</label>
+      <input id="etheme" maxlength="120" value="${esc(editing ? ev.theme : "")}">
+      <label for="egm">Game master <span class="muted">(one of the people joining)</span></label>
+      <select id="egm"></select>
+      <label for="ebudget">Gift amount</label>
+      <input id="ebudget" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(editing && ev.budget_amount ? ev.budget_amount : "")}">
+      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem">People get a reminder when a gift (with tax) is over this amount, or well under it.</p>
+
+      <h3 style="margin-top:1.4rem">Good to know</h3>
+      <p class="muted">Everyone in the event sees these on the event page.</p>
+      ${textarea("erules", "Rules", editing ? ev.rules : "")}
+      ${textarea("ebring", "What to bring", editing ? ev.what_to_bring : "")}
+      ${textarea("eother", "Additional details", editing ? ev.other_info : "")}
+
+      ${locked ? "" : `
+      <h3 style="margin-top:1.4rem">Name draw</h3>
+      <label for="elimit">Wishlist size <span class="muted">(gifts each person can list)</span></label>
+      <input id="elimit" type="number" min="1" max="20" value="${editing ? ev.wishlist_limit : 5}">
+      <div class="check-row"><input type="checkbox" id="ecodes" ${editing && ev.use_codenames ? "checked" : ""}><label for="ecodes" style="margin:0">Use fun codenames instead of real names</label></div>
+      <div class="check-row"><input type="checkbox" id="esame" ${editing && ev.allow_same_household ? "checked" : ""}><label for="esame" style="margin:0">Family in the same household can draw each other</label></div>
+      <div class="check-row"><input type="checkbox" id="elive" ${editing && ev.live_draw ? "checked" : ""}><label for="elive" style="margin:0">Draw names together, live</label></div>
+      <p class="muted switch-hint">For when everyone's in the same room: when you tap Draw Names, every phone counts down together and shows each person their giftee at the same moment.</p>`}
+    </details>
+
     <div class="form-actions">
-      <button class="btn btn-primary" id="saveEventBtn">${editing ? "Save Changes" : "Create Event"}</button>
-      <button class="btn btn-quiet" id="cancelEventBtn">Cancel</button>
+      <button class="btn btn-green" id="saveEventBtn">${editing ? "Save Changes" : "Create Event"}</button>
+      <p class="login-link"><a href="#" id="cancelEventBtn">Cancel, don't ${editing ? "save" : "create it"}</a></p>
     </div>
   `, { wide: true, card: true });
 
@@ -3975,8 +4057,10 @@ async function renderEventForm(ev) {
     document.getElementById("pickNone").onclick = () => { boxes().forEach(c => c.checked = false); updateCount(); };
     updateCount();
   }
-  document.getElementById("cancelEventBtn").onclick = () =>
+  document.getElementById("cancelEventBtn").onclick = (e) => {
+    e.preventDefault();
     go(editing ? `/events/${ev.id}` : "/admin/events");
+  };
 
   document.getElementById("saveEventBtn").onclick = async () => {
     const val = (id) => document.getElementById(id).value;
@@ -3991,6 +4075,7 @@ async function renderEventForm(ev) {
       rules: val("erules"),
       what_to_bring: val("ebring"),
       other_info: val("eother"),
+      dishes_enabled: document.getElementById("edishes").checked,
     };
     if (!locked) {
       body.wishlist_limit = Number(val("elimit")) || 5;
@@ -4082,7 +4167,7 @@ route(/^\/admin\/announce$/, async () => {
       } catch (e) { showError(e); }
     };
     tr.querySelector("[data-del]").onclick = async () => {
-      if (!confirm("Delete this announcement?")) return;
+      if (!(await askFirst("Delete this announcement?"))) return;
       try {
         await api.del(`/announcements/${a.id}`);
         tr.remove();

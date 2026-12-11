@@ -27,6 +27,8 @@ def _my_signup_error(ev):
     """Why the caller can't change their dishes for this event right now, or None."""
     joining = EventParticipant.query.filter_by(
         event_id=ev.id, user_id=g.user.id, is_participating=True).first()
+    if not ev.dishes_enabled:
+        return jsonify({"error": "This event isn't asking people to bring dishes."}), 400
     if not joining:
         return jsonify({"error": "Only people joining this event can add dishes."}), 403
     archived = archived_error(ev)

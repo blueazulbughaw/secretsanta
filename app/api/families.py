@@ -128,7 +128,7 @@ def list_join_requests(family_id):
     if err:
         return err
     reqs = JoinRequest.query.filter_by(family_id=family_id).order_by(JoinRequest.created_at).all()
-    return jsonify([{"id": r.id, "user": {"id": r.user.id, "username": r.user.username,
+    return jsonify([{"id": r.id, "user": {"id": r.user.id, "username": r.user.username, "email": r.user.email,
                                           "display_name": r.user.display_name or r.user.full_name},
                      "created_at": r.created_at.isoformat()} for r in reqs])
 

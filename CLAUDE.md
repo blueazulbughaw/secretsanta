@@ -119,8 +119,14 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   event uses codenames (the profile would reveal the real name).
 - Announcements have one visibility switch, "Show on Clan Dashboard" (`is_published`);
   there is no pinning.
-- Every button is red with white text (all `.btn-*` variants look the same), except
-  `.btn-outline` (the two dashboard message buttons). Cards that
+- Buttons (changed at the user's request, "green buttons are also welcome"): red with white
+  text (`.btn-primary`/`.btn-secondary`) for most things; GREEN (`.btn-green`) for the
+  "yes, do it" action - Save Changes, Create Event, Let In, Add Member, Send Them Their
+  Sign-In Details, I Bought This; `.btn-quiet` is WHITE with a red outline, for backing out or
+  anything risky (Cancel, Decline, Remove, Reset Password, Make a New Code, Delete Event,
+  Select everyone/Clear). `.btn-outline` is the dashboard's My Wishlist. Every "are you
+  sure?" uses the app's popup (`askFirst` / `confirmDialog`), never the browser's confirm().
+  Cards that
   hold a form use `.form-card` (or render's `card:true` = `.page-card`): on desktop they are
   640px wide, centred, and their fields/buttons fill the card. Don't leave a form floating
   narrow on the left of a wide card.
@@ -194,7 +200,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   name); there is no separate "Their Wishlist" page (`/events/:id/giftee` only redirects, for
   old notifications). With codenames on, links go to the reveal page (`/my-person`) instead.
 - Admins see an "Admin" card at the bottom of the dashboard (Manage My Clan). Manage My Clan
-  (`/admin`) is a stack of centred cards: clan name, then name-only lists of events,
+  (`/admin`) is a stack of centred cards: while the clan is new, a "Getting started" card
+  FIRST (`gettingStartedCard`: 1. Invite your family, 2. Create your first event, 3. Draw
+  names - each ticked when done, only the next one has a button, the card goes away once all
+  three are done), then clan name, clan rules, sales tax, name-only lists of events,
   members and households, each with its Manage... button underneath, then Post Announcement,
   and the registration code card LAST.
 - Links (wishlist `link_url`) are validated and stored as absolute http(s) URLs to a real
@@ -203,12 +212,16 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   user-typed URL in an href.
 - Photos: real images only (Pillow), 8MB upload cap, gift photos shrunk to 1200px,
   profile photos cropped to a 512px square. Tests must upload real images.
-- Add a member and the Members table's edit rows show the same fields (Display Name, Username,
-  Phone, Email, Household, Clan admin); an admin can edit a username too (unique, tidied, never
-  equal to the display name). Every field in a row (Household and Clan admin too) is saved
-  by that row's Save button, highlighted once something changed - nothing saves on change.
-  Joining is only ever set on the event - the Members table has no
-  Joining column.
+- Members page (reworked at the user's request - it used to be a table of live text boxes):
+  a PLAIN list (Display Name + "Clan admin" tag | Signs in with (email, else username) |
+  Household | ONE Edit button). Edit opens a popup (`openMemberEditor`): Display Name, Email,
+  Phone, Username, Household, Clan admin, green Save Changes, Cancel, and set apart below,
+  Reset Password and Remove from Clan (each asks first). "Add a member" asks Display Name,
+  optional phone, optional email, household, clan admin - NO username (made from the display
+  name). Adding someone or resetting a password shows `showSignInDetails`: website, sign in
+  with (email, else username), temporary password, and ONE green "Send Them Their Sign-In
+  Details" button (share sheet with the message written, else copy) - never "write this
+  down". Joining is only ever set on the event - the Members page has no Joining column.
 - Add member / Add household are one-line cards on a desktop (`.inline-form`; stacked on a
   phone) above their tables.
 - Admin pages with a list (Members, Households, Announcements): the add/post form card
@@ -339,8 +352,17 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   total is over the event's gift amount or under half of it - a reminder only, never
   blocks saving. Cards show "About $20.00 · $21.45 with tax" (`price_with_tax` of the total, rounded half-up
   in both server and app.js) and a bundle's contents.
+- Event form (renderEventForm, reworked at the user's request): Event name, Date, Last day to
+  add wishlist gifts, "People bring dishes to share", Who's joining - then everything optional
+  (time, where, theme, game master, gift amount, Good to know, Name draw rules) under ONE
+  tap-to-open "More options" (`details.more-options`, open when editing). Green Create
+  Event / Save Changes; Cancel is a plain link. Same-household wording: "Family in the same
+  household can draw each other".
 - Event page extras: a Game master row (clan admin picks ONE attendee on the event form;
-  editable after the draw) and a "Dishes to bring" card. Dish sign-up is open from the
+  editable after the draw) and a "Dishes to bring" card ONLY when the event has "People bring
+  dishes to share" ticked (`events.dishes_enabled`, added at the user's request; new events
+  from the form start unticked, existing events and API callers that don't say stay on;
+  `_my_signup_error` refuses dish changes when it's off). Dish sign-up is open from the
   start, before and after the draw (changed at the user's request), and closes when the event
   is archived; someone taken off the event loses their entry; each attendee has ONE entry
   holding up to 10 dishes, which they can edit or remove (PUT/DELETE /events/:id/dishes/mine).

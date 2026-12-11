@@ -161,6 +161,7 @@ CREATE TABLE events (
   use_codenames      TINYINT(1) NOT NULL DEFAULT 0,
   allow_same_household TINYINT(1) NOT NULL DEFAULT 0, -- admin can relax the rule
   live_draw          TINYINT(1) NOT NULL DEFAULT 0, -- 1 = everyone's phone counts down together
+  dishes_enabled     TINYINT(1) NOT NULL DEFAULT 1, -- 0 = no "Dishes to bring" sign-up for this event
   reveal_at          DATETIME NULL,  -- live draw: when every phone shows its giftee
   status             ENUM('draft','open','matched','completed','cancelled')
                      NOT NULL DEFAULT 'draft',
