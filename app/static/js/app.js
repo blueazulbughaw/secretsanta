@@ -1563,7 +1563,7 @@ function pageForcedPasswordChange() {
     <p class="muted">Your clan admin gave you a temporary password. Choose a new one only you know.</p>
     ${passwordFieldHTML("newPw", "New password", { confirm: true })}
     <div id="msg"></div>
-    <button class="btn btn-primary" id="setPwBtn">Reset Password</button>
+    <button class="btn btn-primary" id="setPwBtn">Save My New Password</button>
   `);
   wirePasswordToggles();
   document.getElementById("setPwBtn").onclick = async () => {
@@ -1647,7 +1647,7 @@ async function pageSecuritySetup(forced, which = "profile") {
     <p class="muted">${hasPw ? "Choose a new password." : "You'll use this to sign in."} At least 8 characters.</p>
     ${passwordFieldHTML("newPassword", hasPw ? "New password" : "Password", { confirm: true })}
     <div id="pwMsg"></div>
-    <button class="btn ${forced ? 'btn-primary' : 'btn-secondary'}" id="savePwBtn">${hasPw ? "Reset Password" : "Save Password"}</button>
+    <button class="btn ${forced ? 'btn-primary' : 'btn-secondary'}" id="savePwBtn">${hasPw ? "Save My New Password" : "Save Password"}</button>
     ${forced ? "" : `
     <h3 style="margin:1.2rem 0 .2rem">Signed in somewhere else?</h3>
     <p class="muted" style="margin:0">Lost a phone, or used someone else's computer? This signs you out everywhere except here. Changing your password does this too.</p>
@@ -1943,7 +1943,7 @@ function pageHelp() {
         `Tap ${B("Add to My List")}.`)],
       ["How do I show which gift I want most?", `<p>Your gifts are in order: the top one is your first choice. To move one, <strong>press and hold</strong> it, then drag it up or down and let go.</p>`],
       ["Will I find out who bought my gifts?", `<p>No - it stays a surprise. You'll never see which gift was bought or by whom. Once your Secret Santa starts shopping (or the last day for wishlists has passed), the gifts on your list can't be changed anymore.</p>`],
-      ["How do I add a bundle of a few small things?", S(
+      ["How do I add a bundle of a few small things?", `<p>A bundle puts a few smaller things together as ONE gift, so together they add up to the event's gift amount.</p>` + S(
         `Tap ${B("+ Add a Gift Idea")} and fill in the first thing, like "Popcorn maker".`,
         `Tap ${B("+ Bundle Up Another Thing")} and fill in the next one - it has the same boxes: notes, web link, estimated price and photo.`,
         `Add as many as you like (up to 10). Tap ${B("Remove")} on one you don't want.`,
@@ -1983,7 +1983,7 @@ function pageHelp() {
         `Go to ${B("Settings")}.`,
         `Tap ${B("Turn On Notifications")} and say "Allow".`) +
         `<p>On an iPhone or iPad, add the app to your Home Screen first (see "Signing in" above), then open it from there.</p>`],
-      ["How do I change my password?", `<p>Go to ${B("Settings")}, type your new password, and tap ${B("Reset Password")}.</p>`],
+      ["How do I change my password?", `<p>Go to ${B("Settings")}, type your new password, and tap ${B("Save My New Password")}.</p>`],
       ["I lost my phone. How do I sign it out?", `<p>On another phone or computer, go to ${B("Settings")} and tap ${B("Sign Out Other Devices")}.</p>`],
       ["How do I start my own clan?", `<p>You can run your own clan with the account you already have.</p><ol><li>Go to ${B("Settings")}.</li><li>Find "Start a new clan" and type a name for it.</li><li>Tap ${B("Start My Clan")}. You're its clan admin, and you stay in your other clans too.</li><li>Go to ${B("Manage My Clan")} to add your family, or share the registration link with them.</li></ol>`],
       ["How do I join another family's clan?", `<p>Ask that clan's admin for their clan code. Then go to ${B("Settings")}, find "Join another clan", type the code and ask to join. Once they let you in, you can switch between clans at the top of the menu.</p>`],
@@ -2884,7 +2884,7 @@ function renderWishForm(eventId, d, item) {
     <div class="wish-thing" id="mainThing">${wishThingFields("", item || {})}</div>
     <div id="bundleThings"></div>
     <div class="bundle-add">
-      <p class="muted" id="bundleHint">Giving a few things together as one gift? Add them here.</p>
+      <p class="muted" id="bundleHint">Is it less than the event's gift amount? Bundle a few things together as one gift so they add up to it.</p>
       <button type="button" class="btn btn-secondary" id="addThingBtn" style="width:auto">+ Bundle Up Another Thing</button>
     </div>
     <div id="priceSummary" class="price-summary" aria-live="polite"></div>
@@ -2925,7 +2925,7 @@ function renderWishForm(eventId, d, item) {
     [...thingsEl.children].forEach((box, n) => { box.querySelector(".bundle-thing-title").textContent = `Bundled thing ${n + 2}`; });
     addBtn.hidden = thingsEl.children.length >= MAX_EXTRA;
     document.getElementById("bundleHint").textContent = thingsEl.children.length
-      ? "Anything else to bundle up with it?" : "Giving a few things together as one gift? Add them here.";
+      ? "Anything else to bundle up with it?" : "Is it less than the event's gift amount? Bundle a few things together as one gift so they add up to it.";
   };
   const addThing = (t = {}) => {
     const box = h(`<section class="wish-thing bundle-thing">
@@ -3522,7 +3522,7 @@ route(/^\/admin$/, async () => {
   let joinCode = fam.join_code;
   const byName = (x, y) => x.localeCompare(y);
   render("Manage My Clan", `
-    ${gettingStartedCard(members, waiting, events)}
+    ${gettingStartedCard(members, waiting, events, households)}
     ${waiting.length ? `
     <section class="card form-card" style="border-left:4px solid var(--yellow)">
       <h2>Waiting for you</h2>
@@ -3642,15 +3642,27 @@ function startStepsCard(steps, extraClass = "") {
     </section>`;
 }
 
-// Manage My Clan, while a clan is new: invite, first event, draw names.
-function gettingStartedCard(members, waiting, events) {
+// Manage My Clan, while a clan is new: invite, households, first event, draw names. The
+// households step is done once every member is in one (names can't be drawn until then).
+function gettingStartedCard(members, waiting, events, households) {
   const drawnEv = events.find(e => e.status === "matched" || e.status === "completed");
   const openEv = events.find(e => e.status === "open");
+  const homeless = members.filter(m => !m.household_id);
+  const names = homeless.slice(0, 5).map(m => esc(m.user.display_name || m.user.full_name)).join(", ")
+    + (homeless.length > 5 ? ` and ${homeless.length - 5} more` : "");
   return startStepsCard([
     { done: members.length > 1 || waiting.length > 0, title: "Invite your family",
       text: "Send them the registration link (the code card at the bottom of this page), or add them yourself on the Members page. You let each person in when they sign up.",
       where: ["Members", "/admin/members"],
       button: `<button class="btn btn-primary" id="startShareBtn">Share Registration Link</button><div id="startMsg"></div>` },
+    { done: households.length > 0 && homeless.length === 0, title: "Set up households",
+      text: !households.length
+        ? "Make one for each home (like \"The Cruz House\"), then put each person in theirs, so people who live together don't draw each other. Everyone needs one before you can draw names."
+        : `Not in a household yet: ${names}. Tap Edit beside each name on the Members page to pick theirs.`,
+      where: households.length ? ["Members", "/admin/members"] : ["Households", "/admin/groups"],
+      button: households.length
+        ? `<button class="btn btn-primary" onclick="go('/admin/members')">Go to Members</button>`
+        : `<button class="btn btn-primary" onclick="go('/admin/groups')">Add Households</button>` },
     { done: events.length > 0, title: "Create your first event",
       text: "Pick a name and a date, and tick who's joining.",
       where: ["Manage Events", "/admin/events"],

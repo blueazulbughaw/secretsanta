@@ -120,7 +120,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   gift for <giftee>; no card when there's nothing to do; while the Getting started card shows,
   only Reveal/Find a gift appear here - the setup ones are on the checklist), then a "Getting
   started" checklist for EVERY member (`memberStartCard`, added at the user's request: 1. Set
-  up your profile - smaller items inside it: photo & likes, household, phone (marked optional,
+  up your profile - smaller items inside it: photo & likes, household (doesn't hold the step up while the clan has no households yet - "your clan admin will add these"), phone (marked optional,
   doesn't hold the step up), 2. Join an event, 3. Add a gift idea, 4. Reveal your giftee ("wait for your clan admin to draw names" until then) -
   each ticked when done, shown until every single one is done), Announcements card
   (a phone shows only the message text), ONE "My upcoming event(s)" card holding
@@ -217,9 +217,10 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   old notifications). With codenames on, links go to the reveal page (`/my-person`) instead.
 - Admins see an "Admin" card at the bottom of the dashboard (Manage My Clan). Manage My Clan
   (`/admin`) is a stack of centred cards: while the clan is new, a "Getting started" card
-  FIRST (`gettingStartedCard`: 1. Invite your family, 2. Create your first event, 3. Draw
-  names - each ticked when done; every step not done says "Where: <link to the page>" except the
-  next one, which has its button instead; the card goes away once all three are done - both checklists
+  FIRST (`gettingStartedCard`: 1. Invite your family, 2. Set up households (done once every
+  member is in one - names can't be drawn before that; lists who's missing), 3. Create your
+  first event, 4. Draw names - each ticked when done; every step not done says "Where: <link to the page>" except the
+  next one, which has its button instead; the card goes away once all four are done - both checklists
   use `startStepsCard`), then clan name, clan rules, sales tax, name-only lists of events,
   members and households, each with its Manage... button underneath, then Post Announcement,
   and the registration code card LAST.
@@ -367,7 +368,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   PUT /events/:id/wishlists/order). Everyone else sees that order, labelled Priority 1, 2...
   New gifts go to the bottom. The gift form is "What is it?" (always required - a photo
   alone is NOT a gift, removed at the user's request), "Notes" (multiline), "Web link", "Estimated
-  price" (every gift), then an optional photo picker. "+ Bundle Up Another Thing" (no
+  price" (every gift), then an optional photo picker. "+ Bundle Up Another Thing" (its purpose, per the user: several smaller things
+  added together as ONE gift so they make the gift amount - the hint and Help say so; no
   checkbox - changed at the user's request) adds another boxed thing with the SAME fields
   (What is it?, Notes, Web link, Estimated price, Photo; Remove link), up to 10 things in
   all: stored in `wishlists.bundle_parts` JSON (name, description, link_url, price,
