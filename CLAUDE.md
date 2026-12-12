@@ -178,7 +178,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   drawn now!" for these.
 - Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
   Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
-  off for everyone and hides the sign-in page's Email | Phone number toggle and the "Get a text code" link (GET /auth/options - which ALSO reports off when the server has no TWILIO_* settings, `sms_service.can_text`, so the live site never offers a text that can't be sent; the live .env had none as of 2026-12-11)
+  off for everyone and hides the sign-in page's Email | Phone number toggle and the "Get a text code" link (GET /auth/options - which ALSO reports off when the server has no TWILIO_* settings, `sms_service.can_text`, so the live site never offers a text that can't be sent; on the live server the TWILIO_* keys are SetEnv lines in the site's .htaccess, not in .env)
   (GET
   /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
   `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use
