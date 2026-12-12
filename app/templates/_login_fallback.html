@@ -1,44 +1,35 @@
-<!-- Server-rendered copy of the sign-in screens that pageLogin()/pagePhoneEntry() in app.js
-     render client-side. Exists ONLY so the root URL (/) shows the real sign-in form AND the
-     real SMS opt-in form (phone field + unchecked consent checkbox) to anything that fetches
-     this page without running JavaScript - e.g. a texting-provider compliance reviewer, who
-     has no way to click through a hash-routed JS screen change. Both are shown stacked on
-     this one page for that reason; the live app keeps them as two separate screens (one
-     primary action per screen). Once app.js boots, it replaces this with the live version, so
-     a real browser sees only the sign-in screen first, same as always. Keep this in sync with
-     pageLogin()/pagePhoneEntry() in static/js/app.js: same fields, button labels and consent
-     wording, word for word - including the country dropdown's option list, which must match
-     COUNTRY_CODES in static/js/app.js value for value. -->
+<!-- Server-rendered copy of the sign-in screen that pageLogin() in app.js renders
+     client-side. Exists ONLY so the root URL (/) shows the real sign-in form AND the real SMS
+     opt-in form (phone field + unchecked consent checkbox) to anything that fetches this page
+     without running JavaScript - e.g. a texting-provider compliance reviewer, who can't click
+     the "Email | Phone number" toggle. So here BOTH sides of the toggle are shown, one under
+     the other; the live app shows one side at a time. Once app.js boots, it replaces this with
+     the live version. Keep this in sync with pageLogin() in static/js/app.js: same fields,
+     button labels and consent wording, word for word - including the country dropdown's
+     option list, which must match COUNTRY_CODES in static/js/app.js value for value. -->
 <div class="center" style="margin-top:2rem">
   <div style="font-size:4rem">🎁</div>
   <h2>Welcome to Secret Santa</h2>
   <p class="muted">Family events made simple.</p>
 </div>
-<label for="username">Email or username</label>
-<input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
-<label for="password">Password</label>
-<div class="password-field">
-  <input id="password" type="password" maxlength="128" autocomplete="current-password">
-  <button type="button" class="password-toggle" id="togglePw" aria-label="Show password">👁</button>
+<div class="signin-toggle" role="group" aria-label="Sign in with">
+  <button type="button" aria-pressed="true">Email</button>
+  <button type="button" aria-pressed="false">Phone number</button>
 </div>
-<div id="msg"></div>
-<button class="btn btn-primary" id="loginBtn">Sign In</button>
-<p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
-<p class="login-link">New here? <a href="#" id="joinClanBtn">Join with a clan code</a></p>
-
-<p class="muted center" style="font-size:.78rem;margin-top:1.5rem">
-  By continuing you agree to our
-  <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
-  and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.
-</p>
-
-<hr style="margin:2rem 0">
-
-<div class="center">
-  <div style="font-size:3rem">💬</div>
-  <h2>Text Me a Sign-In Code</h2>
-  <p class="muted">Enter your mobile number and we'll text you a one-time code.</p>
+<div id="emailSide">
+  <label for="username">Email or username</label>
+  <input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
+  <label for="password">Password</label>
+  <div class="password-field">
+    <input id="password" type="password" maxlength="128" autocomplete="current-password">
+    <button type="button" class="password-toggle" id="togglePw" aria-label="Show password">👁</button>
+  </div>
+  <div id="msg"></div>
+  <button class="btn btn-primary" id="loginBtn">Sign In</button>
+  <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
 </div>
+<div id="phoneSide" style="margin-top:2rem">
+<p class="muted">We'll text you a one-time sign-in code. No password needed.</p>
 <label for="fallback-phone">Mobile phone number</label>
 <div class="phone-field">
   <select id="fallback-phoneCountry" aria-label="Country code">
@@ -99,3 +90,11 @@
   </label>
 </div>
 <button class="btn btn-primary" id="fallback-sendCodeBtn">Text Me a Sign-In Code</button>
+</div>
+<p class="login-link">New here? <a href="#" id="joinClanBtn">Join with a clan code</a></p>
+
+<p class="muted center" style="font-size:.78rem;margin-top:1.5rem">
+  By continuing you agree to our
+  <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+  and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.
+</p>

@@ -836,7 +836,7 @@ $app.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.defaultPrevented || $shell.classList.contains("authed")) return;
   const t = e.target;
   if (t.tagName !== "INPUT" || t.type === "checkbox") return;
-  const btn = $app.querySelector(".btn-primary");
+  const btn = [...$app.querySelectorAll(".btn-primary")].find(b => b.offsetParent !== null);
   if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
 });
 
@@ -992,20 +992,50 @@ function pageAdminLogin() {
   };
 }
 
-function pageLogin() {
+// The sign-in page: an "Email | Phone number" toggle at the top (asked for by the user -
+// older family members remember their phone number, not an email or a password).
+//   Email side: email (or an older account's username) + password.
+//   Phone side: phone number + SMS consent -> "Text Me a Sign-In Code" -> pageCodeEntry().
+//     No password on this side; the texted code IS the sign-in.
+// The side last used is remembered on this device (localStorage signInWith), so someone who
+// signs in with their phone finds that side already open. When texted codes are off (the app
+// admin's switch, GET /auth/options) there is no toggle - just the email side.
+// Keep in sync with templates/_login_fallback.html (word for word).
+const SIGN_IN_WITH_KEY = "signInWith";
+function pageLogin(side) {
   render("", `
     <div class="center" style="margin-top:2rem">
       <div style="font-size:4rem">🎁</div>
       <h2>Welcome to Secret Santa</h2>
       <p class="muted">Family events made simple.</p>
     </div>
-    <label for="username">Email or username</label>
-    <input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
-    ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
-    <div id="msg"></div>
-    <button class="btn btn-primary" id="loginBtn">Sign In</button>
-    <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
-    <p class="login-link muted" id="askAdminRow" hidden>Forgot your username or password? Ask your clan admin to reset it.</p>
+    <div class="signin-toggle" id="signInToggle" role="group" aria-label="Sign in with">
+      <button type="button" id="withEmailBtn" aria-pressed="true">Email</button>
+      <button type="button" id="withPhoneBtn" aria-pressed="false">Phone number</button>
+    </div>
+    <div id="emailSide">
+      <label for="username">Email or username</label>
+      <input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
+      ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
+      <div id="msg"></div>
+      <button class="btn btn-primary" id="loginBtn">Sign In</button>
+      <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
+      <p class="login-link muted" id="askAdminRow" hidden>Forgot your username or password? Ask your clan admin to reset it.</p>
+    </div>
+    <div id="phoneSide" hidden>
+      <p class="muted">We'll text you a one-time sign-in code. No password needed.</p>
+      <label for="phone">Mobile phone number</label>
+      <div class="phone-field">
+        ${countrySelectHTML("phoneCountry")}
+        <input id="phone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">
+      </div>
+      <div class="check-row" style="align-items:flex-start;margin-top:1rem">
+        <input type="checkbox" id="smsConsent" style="margin-top:.3rem">
+        <label for="smsConsent" style="margin:0;font-size:.85rem;font-weight:400">${SMS_CONSENT_HTML}</label>
+      </div>
+      <div id="phoneMsg"></div>
+      <button class="btn btn-primary" id="sendCodeBtn">Text Me a Sign-In Code</button>
+    </div>
     <p class="login-link">New here? <a href="#" id="joinClanBtn">Join with a clan code</a></p>
 
     <p class="muted center" style="font-size:.78rem;margin-top:1.5rem">
@@ -1015,6 +1045,21 @@ function pageLogin() {
     </p>
   `);
   wirePasswordToggles();
+  const show = (usePhone, focus) => {
+    document.getElementById("withEmailBtn").setAttribute("aria-pressed", String(!usePhone));
+    document.getElementById("withPhoneBtn").setAttribute("aria-pressed", String(usePhone));
+    document.getElementById("emailSide").hidden = usePhone;
+    document.getElementById("phoneSide").hidden = !usePhone;
+    try { localStorage.setItem(SIGN_IN_WITH_KEY, usePhone ? "phone" : "email"); } catch (_) {}
+    if (focus) document.getElementById(usePhone ? "phone" : "username").focus();
+  };
+  document.getElementById("withEmailBtn").onclick = () => show(false, true);
+  document.getElementById("withPhoneBtn").onclick = () => show(true, true);
+  document.getElementById("useCodeBtn").onclick = (e) => { e.preventDefault(); show(true, true); };
+  let saved = side || null;
+  if (!saved) { try { saved = localStorage.getItem(SIGN_IN_WITH_KEY); } catch (_) {} }
+  show(saved === "phone", false);
+
   document.getElementById("loginBtn").onclick = async () => {
     const username = document.getElementById("username").value.trim();
     const password = document.getElementById("password").value;
@@ -1023,18 +1068,32 @@ function pageLogin() {
       goToDashboardAfterSignIn();
     } catch (e) { showError(e); }
   };
-  document.getElementById("useCodeBtn").onclick = (e) => { e.preventDefault(); pagePhoneEntry(); };
-  if (PENDING_JOIN_CODE) {
-    document.getElementById("msg").innerHTML =
-      alertBox(`Sign in to join ${PENDING_JOIN_CLAN_NAME || "your clan"}.`, true);
-  }
-  // The app admin can turn texted codes off for everyone (All Clans > Sign-in)
-  api.get("/auth/options").then(o => {
-    const row = document.getElementById("useCodeRow");
-    if (row && !o.phone_login) {
-      row.hidden = true;
-      document.getElementById("askAdminRow").hidden = false;   // never a dead end
+  document.getElementById("sendCodeBtn").onclick = async () => {
+    const say = (text) => { document.getElementById("phoneMsg").innerHTML = alertBox(text); };
+    const phone = document.getElementById("phone").value.trim();
+    const phone_country = document.getElementById("phoneCountry").value;
+    if (!phone) return say("Please enter your phone number.");
+    if (!document.getElementById("smsConsent").checked) {
+      return say("Please check the box to agree to receive a text message before continuing.");
     }
+    try {
+      await api.post("/auth/send-code", { phone, phone_country });
+      pageCodeEntry(phone, phone_country);
+    } catch (e) { say(e.message); }
+  };
+  if (PENDING_JOIN_CODE) {
+    const note = alertBox(`Sign in to join ${PENDING_JOIN_CLAN_NAME || "your clan"}.`, true);
+    document.getElementById("msg").innerHTML = note;
+    document.getElementById("phoneMsg").innerHTML = note;
+  }
+  // The app admin can turn texted codes off for everyone (All Clans > Sign-in): then no
+  // toggle and no phone side - just email + password, and "ask your clan admin".
+  api.get("/auth/options").then(o => {
+    if (o.phone_login || !document.getElementById("signInToggle")) return;
+    document.getElementById("signInToggle").hidden = true;
+    show(false, false);
+    document.getElementById("useCodeRow").hidden = true;
+    document.getElementById("askAdminRow").hidden = false;   // never a dead end
   }).catch(() => {});
   document.getElementById("joinClanBtn").onclick = (e) => { e.preventDefault(); pageJoinClan(); };
   // Starting a brand-new clan isn't on this page (one button, two links - senior-friendly);
@@ -1240,41 +1299,6 @@ const SMS_CONSENT_HTML = `
   <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
   and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.`;
 
-function pagePhoneEntry() {
-  render("", `
-    <div class="center" style="margin-top:2rem">
-      <div style="font-size:3rem">💬</div>
-      <h2>Text Me a Sign-In Code</h2>
-      <p class="muted">Enter your mobile number and we'll text you a one-time code.</p>
-    </div>
-    <label for="phone">Mobile phone number</label>
-    <div class="phone-field">
-      ${countrySelectHTML("phoneCountry")}
-      <input id="phone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">
-    </div>
-    <div class="check-row" style="align-items:flex-start;margin-top:1rem">
-      <input type="checkbox" id="smsConsent" style="margin-top:.3rem">
-      <label for="smsConsent" style="margin:0;font-size:.85rem;font-weight:400">${SMS_CONSENT_HTML}</label>
-    </div>
-    <div id="msg"></div>
-    <button class="btn btn-primary" id="sendCodeBtn">Text Me a Sign-In Code</button>
-    <button class="btn btn-quiet" id="backToLoginBtn">Back to Sign In</button>
-  `);
-  document.getElementById("backToLoginBtn").onclick = () => pageLogin();
-  document.getElementById("sendCodeBtn").onclick = async () => {
-    const phone = document.getElementById("phone").value.trim();
-    const phone_country = document.getElementById("phoneCountry").value;
-    if (!phone) return showError({ message: "Please enter your phone number." });
-    if (!document.getElementById("smsConsent").checked) {
-      return showError({ message: "Please check the box to agree to receive a text message before continuing." });
-    }
-    try {
-      await api.post("/auth/send-code", { phone, phone_country });
-      pageCodeEntry(phone, phone_country);
-    } catch (e) { showError(e); }
-  };
-}
-
 // A phone number shown on screen with all but its last 4 digits hidden: "•••-•••-0100".
 // Keep in sync with maskedPhone() in templates/sms_optin.html.
 function maskedPhone(raw) {
@@ -1284,7 +1308,7 @@ function maskedPhone(raw) {
 
 // The second step of signing in with a texted code (the password is always one tap away).
 // Only reached once /auth/send-code has already confirmed the number is on an account - a
-// number that isn't errors out on pagePhoneEntry() instead (NO_ACCOUNT_MESSAGE server-side),
+// number that isn't errors out on the sign-in page's phone side instead (NO_ACCOUNT_MESSAGE server-side),
 // so this can say "we've texted" outright.
 function pageCodeEntry(phone, phone_country) {
   render("", `
@@ -1312,7 +1336,7 @@ function pageCodeEntry(phone, phone_country) {
       document.getElementById("msg").innerHTML = alertBox("A new code is on its way.", true);
     } catch (e) { showError(e); }
   };
-  document.getElementById("usePasswordBtn").onclick = () => pageLogin();
+  document.getElementById("usePasswordBtn").onclick = () => pageLogin("email");
 }
 
 // Sign-up is one screen: email (what they sign in with), password, optional phone, and the
@@ -1337,7 +1361,7 @@ function pageRegisterStart() {
       ${countrySelectHTML("regPhoneCountry")}
       <input id="regPhone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">
     </div>
-    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Only if you want to sign in with a texted code instead of your password. Nobody in your clan sees it except your clan admin.</p>
+    <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Add it if you'd rather sign in with your phone number than your email. Nobody in your clan sees it except your clan admin.</p>
     ${joining ? "" : `
     <label for="regClan">Clan Name</label>
     <input id="regClan" maxlength="120" placeholder="e.g. The Cedeno Family">
@@ -1885,7 +1909,7 @@ function pageHelp() {
   helpPage("Help & FAQ",
     `Tap a question to see the answer. Still stuck? Ask your clan admin - they can help with anything here.`, [
     { title: "Signing in", items: [
-      ["What do I type in the first box on the sign-in page?", `<p>Your email, if you made your account yourself. If your clan admin made your account for you, type the username they gave you instead. Once you're signed in, ${B("My Profile")} shows which one is yours, under your name.</p>`],
+      ["What do I type in the first box on the sign-in page?", `<p>At the top, tap ${B("Email")} or ${B("Phone number")} - whichever you'd rather use. The app remembers which one you picked on this phone or computer.</p><p>With ${B("Email")}: type your email (or, if your clan admin made your account, the username they gave you), then your password, and tap ${B("Sign In")}.</p><p>With ${B("Phone number")}: type your mobile number, tick the box, and tap ${B("Text Me a Sign-In Code")}. Type the 6-digit code we text you - no password needed. Your number has to be on your account first (${B("My Profile")}, or ask your clan admin to add it).</p>`],
       ["I forgot my password. What do I do?", S(
         `On the sign-in page, tap ${B("Forgot your username or password? Get a text code")}.`,
         `Type your phone number, tick the box, and we'll text you a sign-in code.`,

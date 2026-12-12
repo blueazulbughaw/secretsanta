@@ -790,6 +790,13 @@ html.large-text { font-size: 21px; }
 }
 
 /* Sign-in page: one button, then plain links for the rarer paths (pageLogin in app.js) */
+/* Sign-in page "Email | Phone number" toggle: two halves of one pill, the chosen one solid red */
+.signin-toggle { display: flex; margin: 1.25rem 0 .5rem; border: 2px solid var(--red); border-radius: 8px; overflow: hidden; }
+.signin-toggle[hidden] { display: none; }
+.signin-toggle button { flex: 1 1 50%; min-height: 2.75rem; margin: 0; border: 0; border-radius: 0; background: #fff; color: var(--red); font: inherit; font-weight: 700; cursor: pointer; }
+.signin-toggle button + button { border-left: 2px solid var(--red); }
+.signin-toggle button[aria-pressed="true"] { background: var(--red); color: #fff; }
+.signin-toggle button:focus-visible { outline: 3px solid var(--yellow, #F5C518); outline-offset: -3px; }
 .login-link { text-align: center; margin: 1rem 0 0; font-size: 1rem; color: var(--muted); }
 .login-link a { color: var(--red); font-weight: 600; text-decoration: underline;
   text-underline-offset: 3px; display: inline-block; padding: .35rem .2rem; }

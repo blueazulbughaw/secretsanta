@@ -2,16 +2,22 @@
 Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS PWA.
 - Follow ARCHITECTURE.md exactly (structure, endpoints, roles).
 - Schema of record is schema.sql; models live in app/models.py. Use Flask-Migrate for changes.
-- Sign-in page = ONE button (Sign In) and two plain links: "Forgot your username or password?
-  Get a text code" (renamed at the user's request: the code needs no username, so it also
-  rescues a forgotten username; when texted codes are off it becomes plain text "...Ask your
-  clan admin to reset it." - never a dead end) and "New here? Join with a clan code". Enter /
-  the phone keyboard's "Go" presses the main (.btn-primary) button on every signed-out screen
-  (the keydown listener on $app in app.js - they aren't <form>s). The code-entry step shows
+- Sign-in page (pageLogin) opens with an "Email | Phone number" toggle (added at the user's
+  request - older members remember their phone, not an email or password; NOT one combined
+  box, the user rejected that). Email side: "Email or username" + password + Sign In.
+  Phone side: mobile number + SMS consent + "Text Me a Sign-In Code" -> code entry - NO
+  password on that side, the texted code is the sign-in. The side last used is remembered per
+  device (localStorage `signInWith`). There is no separate phone-entry screen any more
+  (pagePhoneEntry is gone). Links: "Forgot your username or password? Get a text code" (on
+  the email side; it flips the toggle to Phone number; when texted codes are off there is no
+  toggle and it becomes plain text "...Ask your clan admin to reset it." - never a dead end)
+  and "New here? Join with a clan code". Enter /
+  the phone keyboard's "Go" presses the VISIBLE main (.btn-primary) button on every signed-out
+  screen (the keydown listener on $app in app.js - they aren't <form>s). The code-entry step shows
   the number masked, "•••-•••-0100" (`maskedPhone`, also in sms_optin.html) - never in full.
   Sign-up (pageRegisterStart, ONE screen - changed at the user's request) asks Email (required:
   it's what they sign in with; the username is made from it, `_username_from_email`),
-  password, an OPTIONAL mobile number ("Only if you want to sign in with a texted code") and,
+  password, an OPTIONAL mobile number ("Add it if you'd rather sign in with your phone number than your email" - the sign-in page's Phone number side) and,
   when starting a clan, the Clan Name. One account per email (a couple sharing one: the second
   is added by the clan admin with a username - accepted by the user). The family sign-in box
   is "Email or username" (`_find_by_login_name`: an @ means email, else username - admin-added
@@ -41,13 +47,13 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   sends both as `phone` + `phone_country`; the dropdown is just a convenience default, never a
   restriction. Public /privacy and /terms are server-rendered pages (they carry the SMS terms
   Twilio reviews); don't turn them back into SPA routes. The root URL (/) also server-renders
-  a copy of the sign-in + phone-entry forms (app/templates/_login_fallback.html, wired in
+  a copy of the sign-in page with BOTH toggle sides shown (app/templates/_login_fallback.html, wired in
   app/__init__.py's landing() route) so the SMS opt-in CTA is visible to anything that fetches
   the page without running JavaScript - Twilio rejected the campaign (error 30909) because the
   raw page was an empty `<main id="app"></main>`. /sms-optin is a second, deliberately plain
   standalone (non-SPA) page with the same real, functional opt-in form, kept because Twilio's
   automated review flagged the main site's centered-card styling as looking like a chat
-  widget/pop-up. Keep all three (pageLogin()/pagePhoneEntry() in static/js/app.js,
+  widget/pop-up. Keep all three (pageLogin() in static/js/app.js,
   _login_fallback.html, sms_optin.html) in sync word for word - fields, button labels, consent
   text, and the country dropdown's option list; app.js overwrites the fallback on boot, so
   drift there is invisible in a real browser but visible to a non-JS reviewer. Every other
@@ -172,7 +178,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   drawn now!" for these.
 - Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
   Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
-  off for everyone and hides the "Forgot your username or password? Get a text code" link on the SPA sign-in (GET
+  off for everyone and hides the sign-in page's Email | Phone number toggle and the "Get a text code" link (GET
   /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
   `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use
   a code if any of their clans allows it. send-code AND verify-otp both enforce this. The
