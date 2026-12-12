@@ -180,7 +180,7 @@ def sign_in_options():
 LOGIN_FAILURES_PER_WINDOW = 20  # wrong passwords per IP per 15 minutes
 
 
-WRONG_LOGIN_MESSAGE = "Wrong email, username or password."
+WRONG_LOGIN_MESSAGE = "Wrong email or password."
 
 
 def _password_login(app_admin):

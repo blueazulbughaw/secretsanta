@@ -142,7 +142,7 @@ def test_sign_up_with_email_then_sign_in_with_it(app):
         assert r.status_code == 200, name
     r = app.test_client().post("/api/auth/login-password",
                                json={"username": "nobody@example.com", "password": PASSWORD})
-    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email, username or password."
+    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email or password."
 
 
 def test_sign_up_needs_an_email_that_isnt_taken(app):
@@ -2110,7 +2110,7 @@ def test_app_admin_signs_in_only_on_its_own_screen(app, users):
     assert c.get("/ss-admin").status_code == 200  # the app shell, which shows the admin sign-in
     # The family sign-in refuses the app admin account, same message as a wrong password
     r = c.post("/api/auth/login-password", json={"username": "ss_admin", "password": PASSWORD})
-    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email, username or password."
+    assert r.status_code == 401 and r.get_json()["error"] == "Wrong email or password."
     # ...and the admin sign-in refuses a family account
     r = c.post("/api/auth/admin-login", json={"username": BOB_USER, "password": PASSWORD})
     assert r.status_code == 401 and r.get_json()["error"] == "Wrong username or password."

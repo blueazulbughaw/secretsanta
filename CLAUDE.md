@@ -4,15 +4,18 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Schema of record is schema.sql; models live in app/models.py. Use Flask-Migrate for changes.
 - Sign-in page (pageLogin) opens with an "Email | Phone number" toggle (added at the user's
   request - older members remember their phone, not an email or password; NOT one combined
-  box, the user rejected that). Email side: "Email or username" + password + Sign In.
-  Phone side: mobile number + SMS consent + "Text Me a Sign-In Code" -> code entry - NO
-  password on that side, the texted code is the sign-in. The side last used is remembered per
-  device (localStorage `signInWith`). There is no separate phone-entry screen any more
-  (pagePhoneEntry is gone). Links: "Forgot your username or password? Get a text code" (on
-  the email side; it flips the toggle to Phone number; when texted codes are off there is no
-  toggle and it becomes plain text "...Ask your clan admin to reset it." - never a dead end)
-  and "New here? Join with a clan code". Enter /
-  the phone keyboard's "Go" presses the VISIBLE main (.btn-primary) button on every signed-out
+  box, the user rejected that). Email side: "Email" (labelled just Email at the user's
+  request - an older account's username still works in it, silently; wrong = "Wrong email or
+  password.") + password + Sign In. Phone side: mobile number + SMS consent + "Text Me a
+  Sign-In Code" -> code entry - NO password on that side, the texted code is the sign-in.
+  Tapping a side does NOT focus its box (focusing the email box pops up the browser's saved
+  passwords before the person taps it - the user complained). The side last used is
+  remembered per device (localStorage `signInWith`). There is no separate phone-entry screen
+  and no "Forgot your username or password? Get a text code" link any more (removed at the
+  user's request - the Phone number side is that); when texted codes are off there is no
+  toggle and plain text "Forgot your password? Ask your clan admin to reset it." shows -
+  never a dead end. Plus "New here? Join with a clan code". Enter / the phone keyboard's
+  "Go" presses the VISIBLE main (.btn-primary) button on every signed-out
   screen (the keydown listener on $app in app.js - they aren't <form>s). The code-entry step shows
   the number masked, "•••-•••-0100" (`maskedPhone`, also in sms_optin.html) - never in full.
   Sign-up (pageRegisterStart, ONE screen - changed at the user's request) asks Email (required:
@@ -29,8 +32,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   Name>!" and shows "You sign in with: <email or username>". Starting a new clan is NOT on it (removed at the
   user's request) - send that person the /register link, which asks for a Clan Name (required)
   and makes them its clan admin; registering through a join link/code asks no clan name.
-- Auth: username/password is the primary sign-in (POST /auth/login-password). "Forgot your
-  username or password? Get a text code" is phone-first and needs no username - a family member who's forgotten their
+- Auth: email/password (POST /auth/login-password) or the sign-in page's Phone number side.
+  The texted code is phone-first and needs no username - a family member who's forgotten their
   password (the actual problem this solves) still remembers their own phone number: enter it
   + an unchecked SMS-consent checkbox, POST /auth/send-code, then /auth/verify-otp. A code is
   only ever sent when asked for. /auth/send-code deliberately DOES say whether a number is on
@@ -178,7 +181,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   drawn now!" for these.
 - Phone sign-in switches: the app admin's "People can sign in with a texted code" on All
   Clans (`app_settings` row `phone_login`, services/settings_service.py) turns texted codes
-  off for everyone and hides the sign-in page's Email | Phone number toggle and the "Get a text code" link (GET /auth/options - which ALSO reports off when the server has no TWILIO_* settings, `sms_service.can_text`, so the live site never offers a text that can't be sent; on the live server the TWILIO_* keys are SetEnv lines in the site's .htaccess, not in .env)
+  off for everyone and hides the sign-in page's Email | Phone number toggle (GET /auth/options - which ALSO reports off when the server has no TWILIO_* settings, `sms_service.can_text`, so the live site never offers a text that can't be sent; on the live server the TWILIO_* keys are SetEnv lines in the site's .htaccess, not in .env)
   (GET
   /auth/options); each clan's "Members can sign in with a texted code" (Clan rules,
   `families.allow_phone_login`) turns it off for that clan. Someone in several clans may use

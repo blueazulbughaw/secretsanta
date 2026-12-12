@@ -1014,13 +1014,12 @@ function pageLogin(side) {
       <button type="button" id="withPhoneBtn" aria-pressed="false">Phone number</button>
     </div>
     <div id="emailSide">
-      <label for="username">Email or username</label>
+      <label for="username">Email</label>
       <input id="username" maxlength="255" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false">
       ${passwordFieldHTML("password", "Password", { autocomplete: "current-password" })}
       <div id="msg"></div>
       <button class="btn btn-primary" id="loginBtn">Sign In</button>
-      <p class="login-link" id="useCodeRow"><a href="#" id="useCodeBtn">Forgot your username or password? Get a text code</a></p>
-      <p class="login-link muted" id="askAdminRow" hidden>Forgot your username or password? Ask your clan admin to reset it.</p>
+      <p class="login-link muted" id="askAdminRow" hidden>Forgot your password? Ask your clan admin to reset it.</p>
     </div>
     <div id="phoneSide" hidden>
       <p class="muted">We'll text you a one-time sign-in code. No password needed.</p>
@@ -1045,20 +1044,20 @@ function pageLogin(side) {
     </p>
   `);
   wirePasswordToggles();
-  const show = (usePhone, focus) => {
+  const show = (usePhone) => {
     document.getElementById("withEmailBtn").setAttribute("aria-pressed", String(!usePhone));
     document.getElementById("withPhoneBtn").setAttribute("aria-pressed", String(usePhone));
     document.getElementById("emailSide").hidden = usePhone;
     document.getElementById("phoneSide").hidden = !usePhone;
     try { localStorage.setItem(SIGN_IN_WITH_KEY, usePhone ? "phone" : "email"); } catch (_) {}
-    if (focus) document.getElementById(usePhone ? "phone" : "username").focus();
   };
-  document.getElementById("withEmailBtn").onclick = () => show(false, true);
-  document.getElementById("withPhoneBtn").onclick = () => show(true, true);
-  document.getElementById("useCodeBtn").onclick = (e) => { e.preventDefault(); show(true, true); };
+  // Tapping a side only switches it - no jump into its box: focusing the email box makes the
+  // browser pop up its saved-passwords list before the person has even tapped it (user's ask).
+  document.getElementById("withEmailBtn").onclick = () => show(false);
+  document.getElementById("withPhoneBtn").onclick = () => show(true);
   let saved = side || null;
   if (!saved) { try { saved = localStorage.getItem(SIGN_IN_WITH_KEY); } catch (_) {} }
-  show(saved === "phone", false);
+  show(saved === "phone");
 
   document.getElementById("loginBtn").onclick = async () => {
     const username = document.getElementById("username").value.trim();
@@ -1091,8 +1090,7 @@ function pageLogin(side) {
   api.get("/auth/options").then(o => {
     if (o.phone_login || !document.getElementById("signInToggle")) return;
     document.getElementById("signInToggle").hidden = true;
-    show(false, false);
-    document.getElementById("useCodeRow").hidden = true;
+    show(false);
     document.getElementById("askAdminRow").hidden = false;   // never a dead end
   }).catch(() => {});
   document.getElementById("joinClanBtn").onclick = (e) => { e.preventDefault(); pageJoinClan(); };
@@ -1909,10 +1907,10 @@ function pageHelp() {
   helpPage("Help & FAQ",
     `Tap a question to see the answer. Still stuck? Ask your clan admin - they can help with anything here.`, [
     { title: "Signing in", items: [
-      ["What do I type in the first box on the sign-in page?", `<p>At the top, tap ${B("Email")} or ${B("Phone number")} - whichever you'd rather use. The app remembers which one you picked on this phone or computer.</p><p>With ${B("Email")}: type your email (or, if your clan admin made your account, the username they gave you), then your password, and tap ${B("Sign In")}.</p><p>With ${B("Phone number")}: type your mobile number, tick the box, and tap ${B("Text Me a Sign-In Code")}. Type the 6-digit code we text you - no password needed. Your number has to be on your account first (${B("My Profile")}, or ask your clan admin to add it).</p>`],
+      ["What do I type in the first box on the sign-in page?", `<p>At the top, tap ${B("Email")} or ${B("Phone number")} - whichever you'd rather use. The app remembers which one you picked on this phone or computer.</p><p>With ${B("Email")}: type your email, then your password, and tap ${B("Sign In")}.</p><p>With ${B("Phone number")}: type your mobile number, tick the box, and tap ${B("Text Me a Sign-In Code")}. Type the 6-digit code we text you - no password needed. Your number has to be on your account first (${B("My Profile")}, or ask your clan admin to add it).</p>`],
       ["I forgot my password. What do I do?", S(
-        `On the sign-in page, tap ${B("Forgot your username or password? Get a text code")}.`,
-        `Type your phone number, tick the box, and we'll text you a sign-in code.`,
+        `On the sign-in page, tap ${B("Phone number")} at the top.`,
+        `Type your phone number, tick the box, and tap ${B("Text Me a Sign-In Code")}.`,
         `Type the code. You're in! Then go to ${B("Settings")} to choose a new password.`) +
         `<p>No phone number on your account? Ask your clan admin to give you a temporary password.</p>`],
       ["Do I have to sign in every time?", `<p>No. The app keeps you signed in for 90 days on each phone or computer. You don't need to tap Sign Out when you're done.</p>`],
@@ -2028,7 +2026,7 @@ route(/^\/admin\/tutorials$/, () => {
       ["Someone hasn't added any gifts yet.", `<p>If the event has a "Last day to add wishlist gifts", the app reminds people with an empty wishlist each morning, and sends you the list of who's missing.</p>`],
     ] },
     { title: "Helping someone", items: [
-      ["Someone forgot their password.", `<p>They can tap ${B("Forgot your username or password? Get a text code")} on the sign-in page if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Edit")} beside their name, then ${B("Reset Password")}, and tap ${B("Send Them Their Sign-In Details")}.</p>`],
+      ["Someone forgot their password.", `<p>They can tap ${B("Phone number")} at the top of the sign-in page and get a texted code, if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Edit")} beside their name, then ${B("Reset Password")}, and tap ${B("Send Them Their Sign-In Details")}.</p>`],
       ["How do I fix someone's name, email, phone or household?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, change it, and tap ${B("Save Changes")}.</p>`],
     ] },
     { title: "Clan rules", items: [
