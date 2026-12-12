@@ -850,6 +850,8 @@ html.large-text { font-size: 21px; }
 .start-steps .is-next .start-mark { background: var(--red); color: #fff; }
 .start-steps .is-done .start-mark { background: var(--green); color: #fff; }
 .start-steps .is-done strong { color: var(--muted); }
+.start-where { margin: .1rem 0 .5rem; font-size: .95rem; }
+.start-where a { color: var(--red); font-weight: 700; text-decoration: underline; }
 
 /* Right after sign-up: "Hello, <name>! Welcome to <clan>!" (showWelcomePopup) */
 .welcome-card .popup-icon { font-size: 3.4rem; }

@@ -2213,13 +2213,13 @@ function nextStep(upcoming, mine, wishes) {
     text: `So your Secret Santa knows what to get you for ${esc(empty.e.name)}.`
       + (empty.w.deadline ? ` Please add your gifts by <strong>${esc(fmtEventDate(empty.w.deadline))}</strong>.` : "")
       ,
-    button: "Add a Gift Idea", path: `/events/${empty.e.id}/wishlist/new`,
+    button: "Add a Gift Idea", path: `/events/${empty.e.id}/wishlist/new`, setup: true,
   };
   if (!ME.user.phone || !FAMILY.household_id) return {
     title: "Finish setting up your account",
     text: [!ME.user.phone ? "Add your phone number so you can sign in with a texted code instead of a password." : "",
            !FAMILY.household_id ? "Pick your household, so your clan can see who's grouped with who." : ""].join(" "),
-    button: "Go to My Profile", path: "/profile",
+    button: "Go to My Profile", path: "/profile", setup: true,
   };
   const shop = live.find(x => x.d.assigned);
   if (shop) return {
@@ -2250,7 +2250,11 @@ route(/^\/$/, async () => {
     `<div class="greeting"><h2>Hello, ${esc(first)}! 👋</h2></div>`,
   ];
 
-  const step = nextStep(upcoming, mine, wishes);
+  // The Getting started checklist covers the setup steps (wishlist, phone, household), so
+  // "Your next step" only shows alongside it for what comes later (reveal, shopping).
+  const startCard = memberStartCard(upcoming, wishes);
+  let step = nextStep(upcoming, mine, wishes);
+  if (step && step.setup && startCard) step = null;
   if (step) {
     sections.push(`
     <section class="card next-step">
@@ -2260,6 +2264,8 @@ route(/^\/$/, async () => {
       <button class="btn btn-primary btn-block" onclick="go('${step.path}')">${step.button}</button>
     </section>`);
   }
+
+  if (startCard) sections.push(startCard);
 
   sections.push(`<div class="dash-section"><h2>Announcements</h2>${annHtml}</div>`);
 
@@ -3561,39 +3567,77 @@ route(/^\/admin$/, async () => {
   if (startShare) startShare.onclick = () => shareJoinLink(FAMILY.name, joinCode, "startMsg");
 });
 
-// Top of Manage My Clan while a clan is new: the three jobs in order, each ticked once done.
-// Disappears when all three are done.
-function gettingStartedCard(members, waiting, events) {
-  const drawnEv = events.find(e => e.status === "matched" || e.status === "completed");
-  const openEv = events.find(e => e.status === "open");
-  const steps = [
-    { done: members.length > 1 || waiting.length > 0, title: "Invite your family",
-      text: members.length > 1 ? `${members.length - 1} ${members.length === 2 ? "person has" : "people have"} joined so far.`
-        : "Send them the registration link. You let each person in when they sign up.",
-      button: `<button class="btn btn-primary" id="startShareBtn">Share Registration Link</button><div id="startMsg"></div>` },
-    { done: events.length > 0, title: "Create your first event",
-      text: "Pick a name and a date, and tick who's joining.",
-      button: `<button class="btn btn-primary" onclick="go('/admin/events/new')">Create an Event</button>` },
-    { done: !!drawnEv, title: "Draw names",
-      text: "Once everyone has joined, open the event and tap Draw Names.",
-      button: openEv ? `<button class="btn btn-primary" onclick="go('/events/${openEv.id}')">Open ${esc(openEv.name)}</button>` : "" },
-  ];
-  if (steps.every(s => s.done)) return "";
-  const next = steps.findIndex(s => !s.done);
+// A "Getting started" checklist card (Manage My Clan for clan admins, the dashboard for
+// everyone - asked for by the user). Each step: done = ticked "Done"; not done = "Where:" a
+// link to the page where it's done; the NEXT step also gets its big button. Shown until
+// every single step is done, then it's gone (returns "").
+// step = { done, title, text, where: [label, path], button: html }
+function startStepsCard(steps, extraClass = "") {
+  if (steps.every(st => st.done)) return "";
+  const next = steps.findIndex(st => !st.done);
   return `
-    <section class="card form-card next-step getting-started">
+    <section class="card next-step getting-started ${extraClass}">
       <p class="next-step-kicker">Getting started</p>
-      <ol class="start-steps">${steps.map((s, i) => `
-        <li class="${s.done ? "is-done" : i === next ? "is-next" : ""}">
-          <span class="start-mark" aria-hidden="true">${s.done ? "✓" : i + 1}</span>
+      <ol class="start-steps">${steps.map((st, i) => `
+        <li class="${st.done ? "is-done" : i === next ? "is-next" : ""}">
+          <span class="start-mark" aria-hidden="true">${st.done ? "✓" : i + 1}</span>
           <div>
-            <strong>${s.title}</strong>${s.done ? ' <span class="muted">Done</span>' : ""}
-            <p class="muted">${s.text}</p>
-            ${i === next ? s.button : ""}
+            <strong>${st.title}</strong>${st.done ? ' <span class="muted">Done</span>' : ""}
+            ${st.done ? "" : `<p class="muted">${st.text}</p>`}
+            ${!st.done && st.where ? `<p class="start-where">Where: <a href="#${st.where[1]}">${esc(st.where[0])}</a></p>` : ""}
+            ${i === next && st.button ? st.button : ""}
           </div>
         </li>`).join("")}
       </ol>
     </section>`;
+}
+
+// Manage My Clan, while a clan is new: invite, first event, draw names.
+function gettingStartedCard(members, waiting, events) {
+  const drawnEv = events.find(e => e.status === "matched" || e.status === "completed");
+  const openEv = events.find(e => e.status === "open");
+  return startStepsCard([
+    { done: members.length > 1 || waiting.length > 0, title: "Invite your family",
+      text: "Send them the registration link (the code card at the bottom of this page), or add them yourself on the Members page. You let each person in when they sign up.",
+      where: ["Members", "/admin/members"],
+      button: `<button class="btn btn-primary" id="startShareBtn">Share Registration Link</button><div id="startMsg"></div>` },
+    { done: events.length > 0, title: "Create your first event",
+      text: "Pick a name and a date, and tick who's joining.",
+      where: ["Manage Events", "/admin/events"],
+      button: `<button class="btn btn-primary" onclick="go('/admin/events/new')">Create an Event</button>` },
+    { done: !!drawnEv, title: "Draw names",
+      text: "Once everyone has joined, open the event and tap Draw Names (in its Admin card).",
+      where: openEv ? [openEv.name, `/events/${openEv.id}`] : ["Manage Events", "/admin/events"],
+      button: openEv ? `<button class="btn btn-primary" onclick="go('/events/${openEv.id}')">Open ${esc(openEv.name)}</button>` : "" },
+  ], "form-card");
+}
+
+// The dashboard's own checklist, for every member: the things that make the app work for
+// them. Wishlist counts as done once there's a gift on any upcoming event's list (or that
+// list's deadline has passed - nothing left to do there).
+function memberStartCard(upcoming, wishes) {
+  const live = upcoming.map((e, i) => ({ e, w: wishes[i] })).filter(x => x.e.status !== "completed");
+  const listed = live.some(x => x.w.items.length || x.w.deadline_passed);
+  const empty = live.find(x => !x.w.items.length && !x.w.deadline_passed);
+  return startStepsCard([
+    { done: profileStarted(), title: "Set up your profile",
+      text: "Add a photo and a few things you like, so your Secret Santa knows what to get you.",
+      where: ["My Profile", "/profile"],
+      button: `<button class="btn btn-primary" onclick="go('/profile')">Set Up My Profile</button>` },
+    { done: !!ME.user.phone, title: "Add your phone number",
+      text: "Then you can sign in with a texted code - no password to remember.",
+      where: ["My Profile", "/profile"],
+      button: `<button class="btn btn-primary" onclick="go('/profile')">Add My Phone Number</button>` },
+    { done: !!FAMILY.household_id, title: "Pick your household",
+      text: "Who you live with, so you don't draw each other's names.",
+      where: ["My Profile", "/profile"],
+      button: `<button class="btn btn-primary" onclick="go('/profile')">Pick My Household</button>` },
+    { done: listed, title: "Add a gift idea to your wishlist",
+      text: empty ? `For ${esc(empty.e.name)}.` + (empty.w.deadline ? ` Please add it by <strong>${esc(fmtEventDate(empty.w.deadline))}</strong>.` : "")
+        : "Once your clan admin adds you to an event, add what you'd like here.",
+      where: ["My Wishlist", empty ? `/events/${empty.e.id}/wishlist` : "/wishlist"],
+      button: empty ? `<button class="btn btn-primary" onclick="go('/events/${empty.e.id}/wishlist/new')">Add a Gift Idea</button>` : "" },
+  ]);
 }
 
 route(/^\/admin\/members$/, async () => {

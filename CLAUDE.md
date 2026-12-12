@@ -117,7 +117,11 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Dashboard (`/`), top to bottom: plain greeting (not in a card), "Your next step" card (ONE
   action, `nextStep()` in app.js, in this order: Reveal My Giftee > Add a Gift Idea (empty
   wishlist, deadline not passed) > finish setting up the account (phone/household) > Find a
-  gift for <giftee>; no card when there's nothing to do), Announcements card
+  gift for <giftee>; no card when there's nothing to do; while the Getting started card shows,
+  only Reveal/Find a gift appear here - the setup ones are on the checklist), then a "Getting
+  started" checklist for EVERY member (`memberStartCard`, added at the user's request: 1. Set
+  up your profile, 2. Add your phone number, 3. Pick your household, 4. Add a gift idea - each
+  ticked when done, shown until every single one is done), Announcements card
   (a phone shows only the message text), ONE "My upcoming event(s)" card holding
   every upcoming event split by lines, then the Admin card for clan admins. No shortcuts card
   (the profile is in the sidebar).
@@ -212,8 +216,9 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Admins see an "Admin" card at the bottom of the dashboard (Manage My Clan). Manage My Clan
   (`/admin`) is a stack of centred cards: while the clan is new, a "Getting started" card
   FIRST (`gettingStartedCard`: 1. Invite your family, 2. Create your first event, 3. Draw
-  names - each ticked when done, only the next one has a button, the card goes away once all
-  three are done), then clan name, clan rules, sales tax, name-only lists of events,
+  names - each ticked when done; every step not done says "Where: <link to the page>" and the
+  next one also has its button; the card goes away once all three are done - both checklists
+  use `startStepsCard`), then clan name, clan rules, sales tax, name-only lists of events,
   members and households, each with its Manage... button underneath, then Post Announcement,
   and the registration code card LAST.
 - Links (wishlist `link_url`) are validated and stored as absolute http(s) URLs to a real
