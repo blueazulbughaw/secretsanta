@@ -11,6 +11,17 @@ class SmsSendError(Exception):
     plain-language error instead of a false 'ok'."""
 
 
+def can_text() -> bool:
+    """Whether a sign-in code would actually reach a phone. Without Twilio settings the
+    code is only printed to the log - fine on a developer's machine (debug/testing), but on
+    the live site the sign-in page must not offer "Text Me a Sign-In Code" then, or people
+    would wait for a text that never comes (GET /auth/options)."""
+    cfg = current_app.config
+    configured = bool(cfg.get("TWILIO_ACCOUNT_SID") and cfg.get("TWILIO_AUTH_TOKEN")
+                      and cfg.get("TWILIO_FROM_NUMBER"))
+    return configured or current_app.debug or current_app.testing
+
+
 def send_otp_sms(to_phone_e164: str, code: str):
     """Sends the sign-in code by text. In dev (no Twilio config), prints
     to console so you can test without a Twilio account."""

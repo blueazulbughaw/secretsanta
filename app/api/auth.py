@@ -171,9 +171,10 @@ def verify_otp():
 
 @bp.get("/auth/options")
 def sign_in_options():
-    """What the sign-in page offers: no "Forgot your username or password? Get a text code" when the app admin has
-    turned texted codes off."""
-    return jsonify({"phone_login": phone_login_on()})
+    """What the sign-in page offers: no Email | Phone number toggle (and no "Get a text code"
+    link) when the app admin has turned texted codes off, or when this server can't actually
+    send a text (no Twilio settings - see sms_service.can_text)."""
+    return jsonify({"phone_login": phone_login_on() and sms_service.can_text()})
 
 
 LOGIN_FAILURES_PER_WINDOW = 20  # wrong passwords per IP per 15 minutes

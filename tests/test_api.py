@@ -2743,3 +2743,19 @@ def test_event_report_lists_empty_wishlists_with_nudges_and_gift_card_attempts(u
     assert admin.delete(f"/api/events/{eid}").status_code == 200
     from app.models import GiftCardAttempt
     assert GiftCardAttempt.query.count() == 0
+
+
+def test_sign_in_page_hides_the_phone_side_when_this_server_cant_text(app, monkeypatch):
+    # Live site without Twilio settings: a code would only reach the log, so the sign-in
+    # page must not offer "Text Me a Sign-In Code" (people would wait for nothing).
+    anon = app.test_client()
+    for key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"):
+        monkeypatch.setitem(app.config, key, "")
+    monkeypatch.setattr(app, "testing", False)
+    monkeypatch.setattr(app, "debug", False)
+    assert anon.get("/api/auth/options").get_json() == {"phone_login": False}
+    # once texting is set up, the phone side comes back
+    monkeypatch.setitem(app.config, "TWILIO_ACCOUNT_SID", "AC1")
+    monkeypatch.setitem(app.config, "TWILIO_AUTH_TOKEN", "tok")
+    monkeypatch.setitem(app.config, "TWILIO_FROM_NUMBER", "+15550000000")
+    assert anon.get("/api/auth/options").get_json() == {"phone_login": True}
