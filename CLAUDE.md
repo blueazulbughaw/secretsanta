@@ -120,10 +120,12 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   gift for <giftee>; no card when there's nothing to do; while the Getting started card shows,
   only Reveal/Find a gift appear here - the setup ones are on the checklist), then a "Getting
   started" checklist for EVERY member (`memberStartCard`, added at the user's request: 1. Set
-  up your profile, 2. Add your phone number, 3. Pick your household, 4. Add a gift idea - each
-  ticked when done, shown until every single one is done), Announcements card
+  up your profile - smaller items inside it: photo & likes, household, phone (marked optional,
+  doesn't hold the step up), 2. Join an event, 3. Add a gift idea, 4. Reveal your giftee ("wait for your clan admin to draw names" until then) -
+  each ticked when done, shown until every single one is done), Announcements card
   (a phone shows only the message text), ONE "My upcoming event(s)" card holding
-  every upcoming event split by lines, then the Admin card for clan admins. No shortcuts card
+  every upcoming event split by lines, then "Events you can join" (`joinableCard`), then the
+  Admin card for clan admins. No shortcuts card
   (the profile is in the sidebar).
   Each event shows what / date / wishlist due / My Giftee, then My Wishlist (white with a red
   border and red text, `.btn-outline`), then a full-width View Event Details. Message My Secret
@@ -157,13 +159,13 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Sidebar look: the page you're on is a solid red bar; a group's pages (Manage My Clan, App
   Admin) sit on a lighter grey band. Settings, Help & FAQ and Sign Out sit together at the
   bottom of the menu (`bottom: true` in NAV).
-- Sidebar order: My Profile (top, above My Dashboard: photo, names, phone, household, about
+- Sidebar order: My Dashboard first, then My Profile (changed at the user's request; photo, names, phone, household, about
   me, likes, colors, what not to give) ... Settings (bottom: text size, notifications on this
   device, password + Sign Out Other Devices, join another clan). Both are built by
   `pageSecuritySetup(forced, which)`; a brand-new account that must set up gets both on one
   page. `/security` only redirects to `/settings` (old links).
 - Not in a clan yet (signed in, no clan, not the app admin): they still get the sidebar (My
-  Profile, My Dashboard, Events, My Wishlist, My Messages, Settings). My Dashboard is two steps
+  Dashboard, My Profile, Events, My Wishlist, My Messages, Settings). My Dashboard is two steps
   (`pageNoFamily`): "1. Set up your profile" then "2. Join your clan" - the clan code field
   stays locked until the profile has something in it (`profileStarted`: photo, about me,
   likes, colors or what not to give). Events/Wishlist/Messages show `pageNeedsClan`. While a
@@ -216,8 +218,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Admins see an "Admin" card at the bottom of the dashboard (Manage My Clan). Manage My Clan
   (`/admin`) is a stack of centred cards: while the clan is new, a "Getting started" card
   FIRST (`gettingStartedCard`: 1. Invite your family, 2. Create your first event, 3. Draw
-  names - each ticked when done; every step not done says "Where: <link to the page>" and the
-  next one also has its button; the card goes away once all three are done - both checklists
+  names - each ticked when done; every step not done says "Where: <link to the page>" except the
+  next one, which has its button instead; the card goes away once all three are done - both checklists
   use `startStepsCard`), then clan name, clan rules, sales tax, name-only lists of events,
   members and households, each with its Manage... button underneath, then Post Announcement,
   and the registration code card LAST.
@@ -241,12 +243,20 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   password) or Email + temporary password, and ONE green "Send Them Their Sign-In
   Details" button (share sheet with the message written, else copy) - never "write this
   down". Joining is only ever set on the event - the Members page has no Joining column.
-- Add member / Add household are one-line cards on a desktop (`.inline-form`; stacked on a
-  phone) above their tables.
-- Admin pages with a list (Members, Households, Announcements): the add/post form card
-  comes first at the top, the list below it. Lists that show a household (Manage My Clan >
+- Members page: "Add a Member" is ONE green button BELOW the list that opens a popup
+  (`openAddMember` - changed at the user's request, it used to be a one-line card). Add
+  household is still a one-line card on a desktop (`.inline-form`; stacked on a phone) above
+  its table.
+- Admin pages with a list (Households, Announcements): the add/post form card
+  comes first at the top, the list below it (Members: list first, Add a Member button under it). Lists that show a household (Manage My Clan >
   Clan Members, Who's coming on the event page) put it in a right-hand column under a
   "Household" header.
+- Joining an event yourself (added at the user's request): any clan member can join an event
+  that's not drawn yet and not over - GET /families/:id/events/joinable (name + dates only of
+  open, upcoming events they're not in) and POST /events/:id/join (refused once names are
+  drawn or it's over; clan admins get an `event_joined` notification). Shown as "Events you
+  can join" (green Join This Event) on the dashboard and the Events page, and as the checklist's
+  Join an event step.
 - Events are visible only to the people joining them (clan admins see all): a member's event
   list, event page, attendees, dishes, messages, wishlists and profiles-in-event are limited to
   events they're in (`require_event_access` in middleware/auth.py - use it for every new

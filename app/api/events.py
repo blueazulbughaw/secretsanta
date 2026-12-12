@@ -6,7 +6,7 @@ from flask import Blueprint, request, jsonify, g
 from ..extensions import db
 from ..models import (Event, EventParticipant, FamilyMember, Assignment, WishlistItem,
                       Message, Announcement, EventDish, Notification, GiftCardAttempt, User)
-from ..services.notification_service import notify
+from ..services.notification_service import notify, notify_many
 from ..services.photo_service import remove_photo
 from ..utils import parse_amount, clean_text, parse_bool, parse_id, json_body, InputError
 from ..middleware.auth import (require_auth, require_family_member, require_family_admin, archived_error,
@@ -318,6 +318,58 @@ def set_participants(event_id):
         ev.game_master_id = None  # the game master must be someone who's joining
     db.session.commit()
     return jsonify({"ok": True, "count": len(user_ids)})
+
+
+def _joinable(ev):
+    """A clan member can add themselves to an event until names are drawn and while it's not
+    over (asked for by the user). After the draw, joining would leave them out of it."""
+    return ev.status == "open" and ev.event_date >= date.today()
+
+
+@bp.get("/families/<int:family_id>/events/joinable")
+@require_auth
+def joinable_events(family_id):
+    """The clan's upcoming events I'm NOT in yet and can still join (name and dates only)."""
+    _, err = require_family_member(family_id)
+    if err:
+        return err
+    mine = {p.event_id for p in EventParticipant.query.filter_by(user_id=g.user.id, is_participating=True)}
+    evs = (Event.query.filter_by(family_id=family_id, status="open")
+           .filter(Event.event_date >= date.today()).order_by(Event.event_date).all())
+    return jsonify([{"id": ev.id, "name": ev.name, "event_date": ev.event_date.isoformat(),
+                     "wishlist_deadline": ev.wishlist_deadline.isoformat() if ev.wishlist_deadline else None}
+                    for ev in evs if ev.id not in mine])
+
+
+@bp.post("/events/<int:event_id>/join")
+@require_auth
+def join_event(event_id):
+    ev = Event.query.get_or_404(event_id)
+    _, err = require_family_member(ev.family_id)
+    if err:
+        return err
+    err = archived_error(ev)
+    if err:
+        return err
+    if ev.status == "matched":
+        return jsonify({"error": "Names have already been drawn for this event. Please ask your clan admin."}), 400
+    if not _joinable(ev):
+        return jsonify({"error": "This event is already over."}), 400
+    p = EventParticipant.query.filter_by(event_id=ev.id, user_id=g.user.id).first()
+    if p and p.is_participating:
+        return jsonify({"ok": True, "event": ev.to_dict(), "message": f"You're already in {ev.name}."})
+    if p:
+        p.is_participating = True
+        p.opted_out_at = None
+    else:
+        db.session.add(EventParticipant(event_id=ev.id, user_id=g.user.id))
+    db.session.commit()
+    who = g.user.full_name or g.user.username
+    admins = [m.user_id for m in FamilyMember.query.filter_by(family_id=ev.family_id, role="admin")
+              if m.user_id != g.user.id]
+    notify_many(admins, "event_joined", f"{who} joined {ev.name}", None, f"/events/{ev.id}",
+                family_id=ev.family_id, event_id=ev.id)
+    return jsonify({"ok": True, "event": ev.to_dict(), "message": f"You've joined {ev.name}!"}), 201
 
 
 @bp.post("/events/<int:event_id>/participants/opt-out")

@@ -2778,3 +2778,23 @@ def test_add_member_needs_an_email_or_phone_and_phone_only_signs_in_by_text(user
     assert admin.patch(f"/api/families/{fam['id']}", json={"allow_phone_login": False}).status_code == 200
     r = admin.post(url, json={"full_name": "Lolo Phone", "phone": "5552014444"})
     assert r.status_code == 400 and "add their email" in r.get_json()["error"]
+
+
+def test_a_member_can_join_an_upcoming_event_until_names_are_drawn(users):
+    admin, bob, fam = users[ADMIN_USER], users[BOB_USER], users["_family"]
+    ev = admin.post(f"/api/families/{fam['id']}/events", json={"name": "Picnic", "event_date": "2099-07-04"}).get_json()["event"]
+    # bob isn't in it: he can't open it, but it's offered to him
+    assert bob.get(f"/api/events/{ev['id']}").status_code == 403
+    offered = bob.get(f"/api/families/{fam['id']}/events/joinable").get_json()
+    assert [e["name"] for e in offered] == ["Picnic"]
+    r = bob.post(f"/api/events/{ev['id']}/join")
+    assert r.status_code == 201 and "joined Picnic" in r.get_json()["message"]
+    assert bob.get(f"/api/events/{ev['id']}").status_code == 200
+    assert bob.get(f"/api/families/{fam['id']}/events/joinable").get_json() == []
+    # the clan admin hears about it
+    assert any("joined Picnic" in n["title"] for n in admin.get("/api/notifications").get_json()["items"])
+    # joining twice is harmless
+    assert bob.post(f"/api/events/{ev['id']}/join").status_code == 200
+    # past events can't be joined
+    old = admin.post(f"/api/families/{fam['id']}/events", json={"name": "Old", "event_date": "2001-01-01"}).get_json()["event"]
+    assert bob.post(f"/api/events/{old['id']}/join").status_code == 400

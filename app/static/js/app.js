@@ -161,8 +161,8 @@ function render(title, html, { wide = false, card = false } = {}) {
 }
 
 const NAV = [
-  { key: "profile", label: "My Profile", href: "/profile" },
   { key: "dashboard", label: "My Dashboard", href: "/" },
+  { key: "profile", label: "My Profile", href: "/profile" },
   { key: "events", label: "Events", href: "/events" },
   { key: "wishlist", label: "My Wishlist", href: "/wishlist" },
   { key: "messages", label: "My Messages", href: "/messages" },
@@ -1968,10 +1968,15 @@ function pageHelp() {
         `Open the event (${B("Events")}, then ${B("View Event Details")}).`,
         `In "Dishes to bring", tap ${B("Add My Dishes")}.`,
         `Type each dish and tap ${B("Save")}. You can change it later with ${B("Edit")}.`)],
-      ["I don't see an event my family is talking about.", `<p>You only see events you've been added to. Ask your clan admin to add you.</p>`],
+      ["How do I join an event?", S(
+        `Go to ${B("My Dashboard")} or ${B("Events")}.`,
+        `Under "Events you can join", tap ${B("Join This Event")} beside it.`,
+        `That's it - you're in the name draw, and you can add to your wishlist.`) +
+        `<p>You can join until your clan admin draws names. After that, ask your clan admin.</p>`],
+      ["I don't see an event my family is talking about.", `<p>If it's not under "Events you can join", names may already have been drawn, or it's over. Ask your clan admin to add you.</p>`],
     ] },
     { title: "My profile and settings", items: [
-      ["How do I add my photo or change my name?", `<p>Tap ${B("My Profile")} at the top of the menu. Change your photo, the name your family sees, your phone, household, and the things you like, then tap ${B("Save Profile")}.</p>`],
+      ["How do I add my photo or change my name?", `<p>Tap ${B("My Profile")} in the menu, just under ${B("My Dashboard")}. Change your photo, the name your family sees, your phone, household, and the things you like, then tap ${B("Save Profile")}.</p>`],
       ["The words are too small. Can I make them bigger?", `<p>Yes. Go to ${B("Settings")} and tick ${B("Larger text on this device")}. It only changes this phone or computer.</p>`],
       ["How do I get a notice on my phone when something happens?", S(
         `Go to ${B("Settings")}.`,
@@ -1999,7 +2004,7 @@ route(/^\/admin\/tutorials$/, () => {
         `Go to ${B("Members")} and tap ${B("Let In")} beside their name under "Waiting for approval".`)],
       ["Someone isn't good with phones. Can I make their account for them?", S(
         `Go to ${B("Members")}.`,
-        `Fill in the "Add a member" card: Display Name, and their email or their phone number (at least one). Then tap ${B("Add Member")}.`,
+        `Tap ${B("Add a Member")} below the list. Fill in their Display Name, and their email or their phone number (at least one). Then tap ${B("Add Member")}.`,
         `A box shows their sign-in details. Tap ${B("Send Them Their Sign-In Details")} to text or email them.`) +
         `<p>With only a phone number, they don't need a password at all: on the sign-in page they tap ${B("Phone number")} and we text them a code. With an email, they get a temporary password and choose their own the first time they sign in.</p>`],
       ["The registration link got shared with the wrong person.", `<p>On ${B("Manage My Clan")}, tap ${B("Make a New Code")}. The old link and code stop working right away. Share the new one with your family.</p>`],
@@ -2065,8 +2070,8 @@ route(/^\/security$/, () => { location.replace("#/settings"); });
 
 // Asked to join a clan with its code, and a clan admin hasn't let them in yet
 // Signed in but not in a clan yet: set up your profile first, then join your clan
-// (locked until the profile has something in it). Its own menu: My Profile, My Dashboard
-// (this page), Events / My Wishlist / My Messages (pageNeedsClan) and Settings.
+// (locked until the profile has something in it). Its own menu: My Dashboard (this page), My Profile,
+// Events / My Wishlist / My Messages (pageNeedsClan) and Settings.
 function profileStarted() {
   const u = ME.user;
   return !!(u.photo_url || u.about_me || u.likes || u.avoid_gifts || (u.favorite_colors || []).length);
@@ -2173,6 +2178,35 @@ const NOT_JOINING = "You're not joining any upcoming events right now. If that d
 const NOT_JOINING_ADMIN = "You're not joining any upcoming events right now.";
 
 // One upcoming event on the dashboard. `d` is my assignment there (null when I'm not in it).
+// "Events you can join": the clan's upcoming events I'm not in yet, until names are drawn
+// (asked for by the user - members add themselves instead of waiting for the clan admin).
+// One green Join button each; wireJoinEventButtons() after render().
+function joinableCard(list) {
+  if (!list.length) return "";
+  return `
+    <section class="card">
+      <h2>Events you can join</h2>
+      <p class="muted" style="margin-top:0">Your clan is planning ${list.length === 1 ? "this" : "these"}. Join to be in the name draw and make your wishlist.</p>
+      <ul class="name-list">${list.map(e => `
+        <li><span><strong>${esc(e.name)}</strong><br><span class="muted">${esc(fmtEventDate(e.event_date))}</span></span>
+          <button class="btn btn-green btn-row" data-join-event="${e.id}">Join This Event</button></li>`).join("")}
+      </ul>
+    </section>`;
+}
+function wireJoinEventButtons() {
+  $app.querySelectorAll("[data-join-event]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await api.post(`/events/${b.dataset.joinEvent}/join`);
+      await navigate();
+      $app.prepend(h(alertBox(r.message, true)));
+    } catch (e) { b.disabled = false; showError(e); }
+  });
+}
+async function getJoinable() {
+  try { return await api.get(`/families/${FAMILY.id}/events/joinable`); } catch (_) { return []; }
+}
+
 function dashEventBlock(e, d) {
   const gifteeHtml = !d ? `<span class="muted">You're not in this event.</span>`
     : !d.assigned ? `<span class="muted">${e.live_draw && e.status === "open"
@@ -2234,9 +2268,10 @@ function nextStep(upcoming, mine, wishes) {
 route(/^\/$/, async () => {
   // The whole Display Name: its first word is often a title ("Ate Glad", "Lola Mimi", "Uncle Bob")
   const first = (ME.user.full_name || "").trim() || "there";
-  const [all, anns] = await Promise.all([
+  const [all, anns, joinable] = await Promise.all([
     api.get(`/families/${FAMILY.id}/events`),
     api.get(`/families/${FAMILY.id}/announcements`),
+    getJoinable(),
   ]);
   // Only the events I'm joining (a clan admin can see the rest under Manage My Clan > Events).
   const upcoming = all.filter(e => e.i_am_participating && !eventHasHappened(e) && e.status !== "cancelled")
@@ -2251,8 +2286,8 @@ route(/^\/$/, async () => {
   ];
 
   // The Getting started checklist covers the setup steps (wishlist, phone, household), so
-  // "Your next step" only shows alongside it for what comes later (reveal, shopping).
-  const startCard = memberStartCard(upcoming, wishes);
+  // "Your next step" only shows alongside it for what can't wait: reveal, shopping.
+  const startCard = memberStartCard(upcoming, wishes, joinable, mine);
   let step = nextStep(upcoming, mine, wishes);
   if (step && step.setup && startCard) step = null;
   if (step) {
@@ -2276,9 +2311,11 @@ route(/^\/$/, async () => {
     </section>` : `
     <section class="card">
       <h2>My upcoming events</h2>
-      <p class="muted">${FAMILY.role === "admin" ? NOT_JOINING_ADMIN : NOT_JOINING}</p>
+      <p class="muted">${joinable.length ? "You're not joining any events yet. You can join one below." : FAMILY.role === "admin" ? NOT_JOINING_ADMIN : NOT_JOINING}</p>
       ${FAMILY.role === "admin" ? `<button class="btn btn-secondary" style="width:auto" onclick="go('/admin/events')">Manage Events</button>` : ""}
     </section>`);
+
+  if (joinable.length) sections.push(joinableCard(joinable));
 
   if (FAMILY.role === "admin") {
     sections.push(`
@@ -2289,6 +2326,7 @@ route(/^\/$/, async () => {
   }
 
   render("My Dashboard", sections.join(""));
+  wireJoinEventButtons();
   $app.querySelectorAll("[data-del-ann]").forEach(b => b.onclick = async () => {
     if (!(await askFirst("Delete this announcement?"))) return;
     await api.del(`/announcements/${b.dataset.delAnn}`);
@@ -2376,7 +2414,7 @@ function mountDishes(el, ev, initial) {
 // Events (sidebar): every event I'm joining - upcoming first, then past - each in its own
 // card, laid out like an event on the dashboard. An archived one opens as a read-only record.
 route(/^\/events$/, async () => {
-  const all = await api.get(`/families/${FAMILY.id}/events`);
+  const [all, joinable] = await Promise.all([api.get(`/families/${FAMILY.id}/events`), getJoinable()]);
   const mine = all.filter(e => e.i_am_participating && e.status !== "cancelled");
   const upcoming = mine.filter(e => !eventHasHappened(e)).sort((x, y) => x.event_date.localeCompare(y.event_date));
   const past = mine.filter(eventHasHappened).sort((x, y) => y.event_date.localeCompare(x.event_date));
@@ -2386,9 +2424,11 @@ route(/^\/events$/, async () => {
   render("Events", `
     <h2 class="section-title" style="margin-top:0">Upcoming</h2>
     ${upcoming.length ? upcoming.map(card).join("")
-      : `<div class="card"><p class="muted" style="margin:0">${FAMILY.role === "admin" ? NOT_JOINING_ADMIN : NOT_JOINING}</p></div>`}
+      : `<div class="card"><p class="muted" style="margin:0">${joinable.length ? "You're not joining any events yet. You can join one below." : FAMILY.role === "admin" ? NOT_JOINING_ADMIN : NOT_JOINING}</p></div>`}
+    ${joinableCard(joinable)}
     ${past.length ? `<h2 class="section-title">Past</h2>${past.map(card).join("")}` : ""}
   `);
+  wireJoinEventButtons();
 });
 // The old Past Events address still works.
 route(/^\/past$/, () => { location.replace("#/events"); });
@@ -3571,7 +3611,9 @@ route(/^\/admin$/, async () => {
 // everyone - asked for by the user). Each step: done = ticked "Done"; not done = "Where:" a
 // link to the page where it's done; the NEXT step also gets its big button. Shown until
 // every single step is done, then it's gone (returns "").
-// step = { done, title, text, where: [label, path], button: html }
+// (The next step's button already goes there, so it gets no "Where:" line - no doubling up.)
+// step = { done, title, text, where: [label, path], button: html,
+//          subs: [{ done, label, optional }] - smaller items inside one step }
 function startStepsCard(steps, extraClass = "") {
   if (steps.every(st => st.done)) return "";
   const next = steps.findIndex(st => !st.done);
@@ -3584,7 +3626,11 @@ function startStepsCard(steps, extraClass = "") {
           <div>
             <strong>${st.title}</strong>${st.done ? ' <span class="muted">Done</span>' : ""}
             ${st.done ? "" : `<p class="muted">${st.text}</p>`}
-            ${!st.done && st.where ? `<p class="start-where">Where: <a href="#${st.where[1]}">${esc(st.where[0])}</a></p>` : ""}
+            ${!st.done && st.subs ? `<ul class="start-subs">${st.subs.map(sub => `
+              <li class="${sub.done ? "is-done" : ""}"><span aria-hidden="true">${sub.done ? "✓" : "○"}</span>
+                ${esc(sub.label)}${sub.optional ? ' <span class="muted">(optional)</span>' : ""}</li>`).join("")}
+            </ul>` : ""}
+            ${!st.done && st.where && !(i === next && st.button) ? `<p class="start-where">Where: <a href="#${st.where[1]}">${esc(st.where[0])}</a></p>` : ""}
             ${i === next && st.button ? st.button : ""}
           </div>
         </li>`).join("")}
@@ -3612,31 +3658,43 @@ function gettingStartedCard(members, waiting, events) {
   ], "form-card");
 }
 
-// The dashboard's own checklist, for every member: the things that make the app work for
-// them. Wishlist counts as done once there's a gift on any upcoming event's list (or that
-// list's deadline has passed - nothing left to do there).
-function memberStartCard(upcoming, wishes) {
-  const live = upcoming.map((e, i) => ({ e, w: wishes[i] })).filter(x => x.e.status !== "completed");
+// The dashboard's own checklist, for every member (asked for by the user), in the order things
+// happen: set up your profile (smaller items: photo & likes, household, phone - the phone is
+// optional and doesn't hold the step up), join an event, add a gift idea, then - once the
+// clan admin draws names - reveal your giftee. The wishlist step counts as done once there's a gift
+// on any upcoming event's list (or that list's deadline has passed). Shown until every step
+// is done. `mine` = assignments/mine per upcoming event.
+function memberStartCard(upcoming, wishes, joinable = [], mine = []) {
+  const live = upcoming.map((e, i) => ({ e, w: wishes[i], d: mine[i] || {} })).filter(x => x.e.status !== "completed");
   const listed = live.some(x => x.w.items.length || x.w.deadline_passed);
   const empty = live.find(x => !x.w.items.length && !x.w.deadline_passed);
+  const toReveal = live.find(x => x.d.assigned && !x.d.revealed);
+  const revealed = live.some(x => x.d.assigned && x.d.revealed);
+  const profileBtn = (label) => `<button class="btn btn-primary" onclick="go('/profile')">${label}</button>`;
   return startStepsCard([
-    { done: profileStarted(), title: "Set up your profile",
-      text: "Add a photo and a few things you like, so your Secret Santa knows what to get you.",
-      where: ["My Profile", "/profile"],
-      button: `<button class="btn btn-primary" onclick="go('/profile')">Set Up My Profile</button>` },
-    { done: !!ME.user.phone, title: "Add your phone number",
-      text: "Then you can sign in with a texted code - no password to remember.",
-      where: ["My Profile", "/profile"],
-      button: `<button class="btn btn-primary" onclick="go('/profile')">Add My Phone Number</button>` },
-    { done: !!FAMILY.household_id, title: "Pick your household",
-      text: "Who you live with, so you don't draw each other's names.",
-      where: ["My Profile", "/profile"],
-      button: `<button class="btn btn-primary" onclick="go('/profile')">Pick My Household</button>` },
+    { done: profileStarted() && !!FAMILY.household_id, title: "Set up your profile",
+      text: "So your Secret Santa knows what to get you.",
+      subs: [
+        { done: profileStarted(), label: "A photo and a few things you like" },
+        { done: !!FAMILY.household_id, label: "Your household - who you live with, so you don't draw each other" },
+        { done: !!ME.user.phone, label: "Your phone number - then you can sign in with a texted code", optional: true },
+      ],
+      where: ["My Profile", "/profile"], button: profileBtn("Set Up My Profile") },
+    { done: live.length > 0, title: "Join an event",
+      text: joinable.length ? `Your clan is planning ${esc(joinable[0].name)} (${esc(fmtEventDate(joinable[0].event_date))}). Join to be in the name draw.`
+        : "When your clan plans an event, you'll be able to join it here.",
+      where: ["Events", "/events"],
+      button: joinable.length ? `<button class="btn btn-green" data-join-event="${joinable[0].id}">Join ${esc(joinable[0].name)}</button>` : "" },
     { done: listed, title: "Add a gift idea to your wishlist",
       text: empty ? `For ${esc(empty.e.name)}.` + (empty.w.deadline ? ` Please add it by <strong>${esc(fmtEventDate(empty.w.deadline))}</strong>.` : "")
-        : "Once your clan admin adds you to an event, add what you'd like here.",
+        : "Once you've joined an event, add what you'd like.",
       where: ["My Wishlist", empty ? `/events/${empty.e.id}/wishlist` : "/wishlist"],
       button: empty ? `<button class="btn btn-primary" onclick="go('/events/${empty.e.id}/wishlist/new')">Add a Gift Idea</button>` : "" },
+    { done: revealed, title: "Reveal your giftee",
+      text: toReveal ? `Names have been drawn for ${esc(toReveal.e.name)}! Find out who you're giving a gift to.`
+        : "Wait for your clan admin to draw names - we'll let you know. Then you'll find out who you're giving a gift to.",
+      where: toReveal ? [toReveal.e.name, `/events/${toReveal.e.id}/my-person`] : null,
+      button: toReveal ? `<button class="btn btn-primary" onclick="go('/events/${toReveal.e.id}/my-person')">Reveal My Giftee</button>` : "" },
   ]);
 }
 
@@ -3672,27 +3730,15 @@ route(/^\/admin\/members$/, async () => {
           <button class="btn btn-quiet btn-row" data-decline="${w.id}" data-name="${esc(w.user.display_name)}">Decline</button>
         </span></li>`).join("")}</ul>
     </section>` : ""}
-    <section class="card inline-form">
-      <h2>Add a member</h2>
-      <div class="inline-form-row">
-        <div><label for="newName">Display Name</label><input id="newName" maxlength="120" placeholder="e.g. Lola Mimi"></div>
-        <div class="field-wide"><label for="newPhone">Phone</label>
-          <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
-        </div>
-        <div><label for="newEmail">Email</label><input id="newEmail" type="email" maxlength="255" autocapitalize="none" spellcheck="false"></div>
-        <div><label for="newHouse">Household</label><select id="newHouse">${houseOpts(null)}</select></div>
-        <label class="inline-check"><input type="checkbox" id="newAdmin"> Clan admin</label>
-        <button class="btn btn-green" id="addMemberBtn">Add Member</button>
-      </div>
-      <div id="addMsg"></div>
-      <p class="muted" style="margin:.5rem 0 0;font-size:.8rem">Add their email or their phone number (at least one) - that's how they'll sign in. With only a phone number they sign in with a texted code, no password. Easier for most people: share the registration link from Manage My Clan so they sign up themselves. Who joins which event is set on the event.</p>
-    </section>
-
     <div class="table-wrap">
       <table class="data" id="membersTable">
         <thead><tr><th>Display Name</th><th>Signs in with</th><th>Household</th><th></th></tr></thead>
         <tbody>${members.sort(byName).map(memberRow).join("")}</tbody>
       </table>
+    </div>
+    <div class="list-add">
+      <button class="btn btn-green" id="addMemberBtn">Add a Member</button>
+      <p class="muted">Easier for most people: share the registration link from Manage My Clan so they sign up themselves.</p>
     </div>
   `, { wide: true });
 
@@ -3710,23 +3756,54 @@ route(/^\/admin\/members$/, async () => {
     openMemberEditor(m, houseOpts);
   });
 
-  document.getElementById("addMemberBtn").onclick = async () => {
-    const btn = document.getElementById("addMemberBtn");
-    btn.disabled = true;
+  document.getElementById("addMemberBtn").onclick = () => openAddMember(houseOpts);
+});
+
+// Members page > Add a Member: a popup (changed at the user's request - it used to be a
+// one-line card above the list). Email or phone, at least one - that's how they'll sign in.
+function openAddMember(houseOpts) {
+  const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="popup-card popup-form">
+      <h2 id="addTitle">Add a Member</h2>
+      <label for="newName">Display Name</label>
+      <input id="newName" maxlength="120" placeholder="e.g. Lola Mimi">
+      <label for="newEmail">Email</label>
+      <input id="newEmail" type="email" maxlength="255" autocapitalize="none" spellcheck="false">
+      <label for="newPhone">Phone</label>
+      <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
+      <p class="muted" style="font-size:.85rem;margin:.4rem 0 0">Add their email or their phone number (at least one) - that's how they'll sign in. With only a phone number they sign in with a texted code, no password.</p>
+      <label for="newHouse">Household</label>
+      <select id="newHouse">${houseOpts(null)}</select>
+      <div class="check-row"><input type="checkbox" id="newAdmin"><label for="newAdmin" style="margin:0">Clan admin</label></div>
+      <div id="addMsg"></div>
+      <button class="btn btn-green" data-add>Add Member</button>
+      <button class="btn btn-quiet" data-close>Cancel</button>
+    </div></div>`).firstElementChild;
+  document.body.append(box);
+  const close = () => box.remove();
+  box.querySelector("[data-close]").onclick = close;
+  box.onclick = (e) => { if (e.target === box) close(); };
+  box.querySelector("#newName").focus();
+  const v = (id) => box.querySelector(id).value;
+  const addBtn = box.querySelector("[data-add]");
+  addBtn.onclick = async () => {
+    addBtn.disabled = true;
     try {
       const r = await api.post(`/families/${FAMILY.id}/members`, {
-        full_name: document.getElementById("newName").value,
-        phone: document.getElementById("newPhone").value,
-        phone_country: document.getElementById("newPhoneCountry").value,
-        email: document.getElementById("newEmail").value,
-        household_id: document.getElementById("newHouse").value ? Number(document.getElementById("newHouse").value) : null,
-        role: document.getElementById("newAdmin").checked ? "admin" : "member",
+        full_name: v("#newName"), email: v("#newEmail"),
+        phone: v("#newPhone"), phone_country: v("#newPhoneCountry"),
+        household_id: v("#newHouse") ? Number(v("#newHouse")) : null,
+        role: box.querySelector("#newAdmin").checked ? "admin" : "member",
       });
+      close();
       await showSignInDetails(r.user.full_name, r.user, r.temp_password, true);
       navigate();
-    } catch (e) { showError(e); btn.disabled = false; }
+    } catch (e) {
+      box.querySelector("#addMsg").innerHTML = alertBox(e.message);
+      addBtn.disabled = false;
+    }
   };
-});
+}
 
 // One person's details in a popup (Members page > Edit): Save Changes, and - set apart below -
 // Reset Password and Remove from Clan, each asking first.
