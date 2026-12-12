@@ -887,6 +887,9 @@ async function boot() {
     try {
       const r = await api.post("/families/join", { join_code: code });
       JOIN_NOTICE = { text: r.message, ok: true };
+      // Already in that clan: open IT, not whichever clan this device used last (the link
+      // was for this clan). Still waiting for approval: stay where they were.
+      if (!r.pending && r.family) rememberClan(r.family.id);
       ME = await api.get("/auth/me");
       FAMILY = ME.families.length ? pickFamily() : null;
     } catch (e) { JOIN_NOTICE = { text: e.message, ok: false }; }
@@ -1256,6 +1259,19 @@ function guessCountryIso(e164) {
 // itself showing an already-saved number's full "+18185551234" repeats it right back -
 // this strips the matched dial code (same matching as guessCountryIso, so they always
 // agree on where the split is), leaving just the plain national number to display/edit.
+// A saved number shown to people: "(555) 201-0100" for US/Canada numbers, else as saved (+63...)
+function prettyPhone(e164) {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164 || "");
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : (e164 || "");
+}
+// What a person types on the sign-in page: their email, else (no email) their phone number on
+// the Phone number side, else - only very old accounts - their username.
+function signInWithText(u) {
+  if (u.email) return u.email;
+  if (u.phone) return `Phone number ${prettyPhone(u.phone)}`;
+  return u.username;
+}
+
 function nationalPartOf(e164) {
   if (!e164 || !e164.startsWith("+")) return e164 || "";
   const digits = e164.slice(1);
@@ -1983,8 +1999,9 @@ route(/^\/admin\/tutorials$/, () => {
         `Go to ${B("Members")} and tap ${B("Let In")} beside their name under "Waiting for approval".`)],
       ["Someone isn't good with phones. Can I make their account for them?", S(
         `Go to ${B("Members")}.`,
-        `Fill in the "Add a member" card (Display Name, plus their email or phone if you have it), then tap ${B("Add Member")}.`,
-        `A box shows their sign-in details. Tap ${B("Send Them Their Sign-In Details")} to text or email them. They'll pick their own password the first time they sign in.`)],
+        `Fill in the "Add a member" card: Display Name, and their email or their phone number (at least one). Then tap ${B("Add Member")}.`,
+        `A box shows their sign-in details. Tap ${B("Send Them Their Sign-In Details")} to text or email them.`) +
+        `<p>With only a phone number, they don't need a password at all: on the sign-in page they tap ${B("Phone number")} and we text them a code. With an email, they get a temporary password and choose their own the first time they sign in.</p>`],
       ["The registration link got shared with the wrong person.", `<p>On ${B("Manage My Clan")}, tap ${B("Make a New Code")}. The old link and code stop working right away. Share the new one with your family.</p>`],
       ["How do I make someone else a clan admin too?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, tick ${B("Clan admin")}, and tap ${B("Save Changes")}.</p>`],
     ] },
@@ -3593,7 +3610,7 @@ route(/^\/admin\/members$/, async () => {
   const memberRow = (m) => `
     <tr>
       <td data-label="Display Name"><strong>${esc(m.user.full_name || m.user.username)}</strong>${m.role === "admin" ? ' <span class="status-tag">Clan admin</span>' : ""}</td>
-      <td data-label="Signs in with">${esc(m.user.email || m.user.username)}</td>
+      <td data-label="Signs in with">${esc(signInWithText(m.user))}</td>
       <td data-label="Household">${esc(m.household_name || "—")}</td>
       <td class="table-actions"><button class="btn btn-secondary btn-row" data-edit="${m.membership_id}">Edit</button></td>
     </tr>`;
@@ -3615,16 +3632,16 @@ route(/^\/admin\/members$/, async () => {
       <h2>Add a member</h2>
       <div class="inline-form-row">
         <div><label for="newName">Display Name</label><input id="newName" maxlength="120" placeholder="e.g. Lola Mimi"></div>
-        <div class="field-wide"><label for="newPhone">Phone (optional)</label>
+        <div class="field-wide"><label for="newPhone">Phone</label>
           <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
         </div>
-        <div><label for="newEmail">Email (optional)</label><input id="newEmail" type="email" maxlength="255" autocapitalize="none" spellcheck="false"></div>
+        <div><label for="newEmail">Email</label><input id="newEmail" type="email" maxlength="255" autocapitalize="none" spellcheck="false"></div>
         <div><label for="newHouse">Household</label><select id="newHouse">${houseOpts(null)}</select></div>
         <label class="inline-check"><input type="checkbox" id="newAdmin"> Clan admin</label>
         <button class="btn btn-green" id="addMemberBtn">Add Member</button>
       </div>
       <div id="addMsg"></div>
-      <p class="muted" style="margin:.5rem 0 0;font-size:.8rem">Easier for most people: share the registration link from Manage My Clan so they sign up themselves. Adding them here gives you a password to send them; with an email they sign in with that. Who joins which event is set on the event.</p>
+      <p class="muted" style="margin:.5rem 0 0;font-size:.8rem">Add their email or their phone number (at least one) - that's how they'll sign in. With only a phone number they sign in with a texted code, no password. Easier for most people: share the registration link from Manage My Clan so they sign up themselves. Who joins which event is set on the event.</p>
     </section>
 
     <div class="table-wrap">
@@ -3661,7 +3678,7 @@ route(/^\/admin\/members$/, async () => {
         household_id: document.getElementById("newHouse").value ? Number(document.getElementById("newHouse").value) : null,
         role: document.getElementById("newAdmin").checked ? "admin" : "member",
       });
-      await showSignInDetails(r.user.full_name, r.user.email || r.username, r.temp_password, true);
+      await showSignInDetails(r.user.full_name, r.user, r.temp_password, true);
       navigate();
     } catch (e) { showError(e); btn.disabled = false; }
   };
@@ -3719,7 +3736,7 @@ function openMemberEditor(m, houseOpts) {
     try {
       const r = await api.post(`${base}/reset-password`);
       close();
-      await showSignInDetails(u.full_name, u.email || u.username, r.temp_password, false);
+      await showSignInDetails(u.full_name, u.email ? u : { username: u.username }, r.temp_password, false);
     } catch (e) { say(e.message); }
   };
   box.querySelector("[data-remove]").onclick = async () => {
@@ -3735,20 +3752,34 @@ function openMemberEditor(m, houseOpts) {
 // After adding someone or resetting their password: their sign-in details in a popup, with ONE
 // button that opens the phone's share sheet (Messages, email...) with the message already
 // written - instead of "write this down". Resolves when closed.
-function showSignInDetails(name, login, password, isNew) {
-  const message = `Hi ${name}! ${isNew ? "Here's how to sign in to" : "Your new sign-in details for"} Secret Santa:\n` +
-    `Website: ${location.origin}\nSign in with: ${login}\nTemporary password: ${password}\n` +
-    `You'll choose your own password after you sign in.`;
+// `who` is the account ({email} / {phone} / {username}). No password (null) = a phone-only
+// member: they tap Phone number on the sign-in page and get a texted code - nothing to type
+// but their own number.
+function showSignInDetails(name, who, password, isNew) {
+  const byPhone = !password;
+  const signIn = who.email || (who.phone ? prettyPhone(who.phone) : who.username);
+  const loginLabel = who.email ? "Email" : "Sign in with";   // an old username-only account
+  const message = byPhone
+    ? `Hi ${name}! Here's how to sign in to Secret Santa:\nWebsite: ${location.origin}\n` +
+      `Tap "Phone number", type your phone number ${signIn}, and we'll text you a sign-in code. No password needed.`
+    : `Hi ${name}! ${isNew ? "Here's how to sign in to" : "Your new sign-in details for"} Secret Santa:\n` +
+      `Website: ${location.origin}\n${loginLabel}: ${signIn}\nTemporary password: ${password}\n` +
+      `You'll choose your own password after you sign in.`;
+  const details = byPhone ? `
+          <dt>Website</dt><dd>${esc(location.host)}</dd>
+          <dt>Sign in with</dt><dd><strong>Phone number</strong><br>${esc(signIn)}</dd>` : `
+          <dt>Website</dt><dd>${esc(location.host)}</dd>
+          <dt>${loginLabel}</dt><dd><strong>${esc(signIn)}</strong></dd>
+          <dt>Password</dt><dd><strong>${esc(password)}</strong></dd>`;
   return new Promise(resolve => {
     const box = h(`<div class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
       <div class="popup-card popup-form">
         <div class="popup-icon" aria-hidden="true">${isNew ? "🎉" : "🔑"}</div>
         <h2 id="detailsTitle">${isNew ? `${esc(name)} is added!` : "New password made"}</h2>
-        <p>Send ${esc(name)} these details. The password is only shown this once.</p>
-        <dl class="detail-list signin-details">
-          <dt>Website</dt><dd>${esc(location.host)}</dd>
-          <dt>Sign in with</dt><dd><strong>${esc(login)}</strong></dd>
-          <dt>Password</dt><dd><strong>${esc(password)}</strong></dd>
+        <p>${byPhone
+          ? `Send ${esc(name)} these details. On the sign-in page they tap <strong>Phone number</strong> and we text them a code - no password needed.`
+          : `Send ${esc(name)} these details. The password is only shown this once.`}</p>
+        <dl class="detail-list signin-details">${details}
         </dl>
         <div id="sendMsg"></div>
         <button class="btn btn-green" data-send>Send Them Their Sign-In Details</button>

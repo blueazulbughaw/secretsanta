@@ -227,9 +227,13 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   Household | ONE Edit button). Edit opens a popup (`openMemberEditor`): Display Name, Email,
   Phone, Username, Household, Clan admin, green Save Changes, Cancel, and set apart below,
   Reset Password and Remove from Clan (each asks first). "Add a member" asks Display Name,
-  optional phone, optional email, household, clan admin - NO username (made from the display
-  name). Adding someone or resetting a password shows `showSignInDetails`: website, sign in
-  with (email, else username), temporary password, and ONE green "Send Them Their Sign-In
+  phone, email (AT LEAST ONE of the two - that's how they sign in; changed at the user's
+  request), household, clan admin - NO username (made from the display name, never shown).
+  Phone only = they sign in on the Phone number side with a texted code: no password to send,
+  must_change_password off, and it's refused (asks for an email) when texted codes are off for
+  the clan or the server can't text. Adding someone or resetting a password shows
+  `showSignInDetails`: website, then either "Sign in with: Phone number (555) 201-0100" (no
+  password) or Email + temporary password, and ONE green "Send Them Their Sign-In
   Details" button (share sheet with the message written, else copy) - never "write this
   down". Joining is only ever set on the event - the Members page has no Joining column.
 - Add member / Add household are one-line cards on a desktop (`.inline-form`; stacked on a
@@ -270,7 +274,8 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   the clan?" screen has "Already have an account? Sign in to join"; the sign-in page then says
   "Sign in to join <clan>", and after any sign-in (or if they were already signed in) boot()
   sends POST /families/join with the remembered PENDING_JOIN_CODE and shows the answer
-  (JOIN_NOTICE) on the first page. Never make them pick a second username.
+  (JOIN_NOTICE) on the first page. If they're ALREADY in that clan, that clan opens
+  (rememberClan) - not whichever clan the device used last. Never make them pick a second username.
 - More than one clan: a person can be in several clans (Settings > "Join another
   clan": shows the code's clan name first, then asks to join - same approval). Settings >
   "Start a new clan" (added at the user's request) lets any signed-in account start its own

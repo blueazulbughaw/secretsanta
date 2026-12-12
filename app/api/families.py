@@ -8,7 +8,8 @@ from flask import Blueprint, Response, request, jsonify, g, current_app
 from ..extensions import db
 from ..models import Family, FamilyMember, Household, User, Event, EventParticipant, JoinRequest, EventDish
 from ..middleware.auth import require_auth, require_family_member, require_family_admin
-from ..services import otp_service
+from ..services import otp_service, sms_service
+from ..services.settings_service import phone_login_on
 from ..services.notification_service import notify, notify_many
 from ..utils import (normalize_phone, normalize_username, new_username as clean_new_username,
                      hash_password, slugify_username_base,
@@ -105,7 +106,7 @@ def join_family():
     info = {"id": fam.id, "name": fam.name}
     if FamilyMember.query.filter_by(family_id=fam.id, user_id=g.user.id).first():
         return jsonify({"ok": True, "family": info, "pending": False,
-                        "message": "You're already in this clan."})
+                        "message": f"You're already in {fam.name}."})
     # A code alone doesn't let anyone in: a clan admin approves them first, so a code that
     # got passed around (or someone who picked the wrong clan) can't see the family.
     waiting = {"ok": True, "family": info, "pending": True,
@@ -306,6 +307,16 @@ def add_member(family_id):
             return jsonify({"error": "That phone number is already in use."}), 409
 
     wanted = clean_text(data.get("username"), 60, "Username")
+    # How they'll sign in - never a username to remember (user's ask): their email + the
+    # temporary password, or, with only a phone, the sign-in page's Phone number side
+    # (a texted code, no password at all). Phone-only needs texted codes to be on for
+    # this clan. (An explicit username is still accepted from API callers.)
+    if not wanted and not email and not phone:
+        return jsonify({"error": "Please add their email or their phone number, so they have a way to sign in."}), 400
+    fam = db.session.get(Family, family_id)
+    phone_only = bool(phone and not email and not wanted)
+    if phone_only and not (phone_login_on() and sms_service.can_text() and fam.allow_phone_login):
+        return jsonify({"error": "Signing in with a texted code is turned off, so please add their email too."}), 400
     if wanted:
         username = clean_new_username(wanted)
         if User.query.filter_by(username=username).first():
@@ -327,8 +338,9 @@ def add_member(family_id):
         return jsonify({"error": "Role must be admin or member."}), 400
 
     temp_password = secrets.token_urlsafe(6)
+    # Phone-only people never type a password, so they're never asked to choose one
     user = User(username=username, full_name=full_name, email=email or None, phone=phone,
-                password_hash=hash_password(temp_password), must_change_password=True)
+                password_hash=hash_password(temp_password), must_change_password=not phone_only)
     db.session.add(user)
     db.session.flush()
     mem = FamilyMember(family_id=family_id, user_id=user.id, role=role, household_id=household_id)
@@ -337,7 +349,9 @@ def add_member(family_id):
     db.session.commit()
     return jsonify({"ok": True, "user": user.to_dict(), "membership_id": mem.id,
                     "role": mem.role, "household_id": mem.household_id,
-                    "username": username, "temp_password": temp_password}), 201
+                    "username": username,
+                    "sign_in_with": "phone" if phone_only else ("email" if email else "username"),
+                    "temp_password": None if phone_only else temp_password}), 201
 
 
 @bp.patch("/families/<int:family_id>/members/<int:membership_id>")

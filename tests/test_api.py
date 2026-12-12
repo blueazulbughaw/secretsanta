@@ -1001,7 +1001,7 @@ def test_password_reset_does_not_need_the_current_password(app, users):
 
 def test_temporary_password_can_be_replaced_without_retyping_it(users):
     admin, fam = users[ADMIN_USER], users["_family"]
-    added = admin.post(f"/api/families/{fam['id']}/members", json={"full_name": "Dee Dee"}).get_json()
+    added = admin.post(f"/api/families/{fam['id']}/members", json={"full_name": "Dee Dee", "email": "deedee@example.com"}).get_json()
     assert added["user"]["username"]
     c = app_client_for(admin, added)
     assert c.patch("/api/auth/security", json={"password": "my-own-password"}).status_code == 200
@@ -1577,9 +1577,9 @@ def test_admin_can_choose_a_username_when_adding_a_member(app, users):
     assert r.status_code == 400 and "different from the username" in r.get_json()["error"]
 
     # blank username: generated from the display name, and never identical to it
-    r = admin.post(url, json={"full_name": "Eve Tan", "username": ""})
+    r = admin.post(url, json={"full_name": "Eve Tan", "username": "", "email": "eve@example.com"})
     assert r.status_code == 201 and r.get_json()["username"] == "evetan"
-    r = admin.post(url, json={"full_name": "tita", "username": ""})
+    r = admin.post(url, json={"full_name": "tita", "username": "", "email": "tita@example.com"})
     assert r.status_code == 201 and r.get_json()["username"] != "tita"
 
 
@@ -1639,13 +1639,13 @@ def test_add_member_takes_household_and_admin_role_like_editing_does(app, users)
     assert (lola["role"], lola["household_name"], lola["user"]["email"]) == ("admin", "Lola House", "lola@example.com")
 
     # defaults: plain member, no household
-    r = admin.post(url, json={"full_name": "Plain Person"})
+    r = admin.post(url, json={"full_name": "Plain Person", "email": "plain@example.com"})
     assert (r.get_json()["role"], r.get_json()["household_id"]) == ("member", None)
 
     # bad household (not this clan's) or a made-up role is refused, and nothing is created
     before = len(admin.get(url).get_json())
-    assert admin.post(url, json={"full_name": "Bad House", "household_id": 99999}).status_code == 400
-    assert admin.post(url, json={"full_name": "Bad Role", "role": "owner"}).status_code == 400
+    assert admin.post(url, json={"full_name": "Bad House", "household_id": 99999, "email": "bh@example.com"}).status_code == 400
+    assert admin.post(url, json={"full_name": "Bad Role", "role": "owner", "email": "br@example.com"}).status_code == 400
     assert len(admin.get(url).get_json()) == before
     assert bob.post(url, json={"full_name": "Nope", "role": "admin"}).status_code == 403
 
@@ -2759,3 +2759,22 @@ def test_sign_in_page_hides_the_phone_side_when_this_server_cant_text(app, monke
     monkeypatch.setitem(app.config, "TWILIO_AUTH_TOKEN", "tok")
     monkeypatch.setitem(app.config, "TWILIO_FROM_NUMBER", "+15550000000")
     assert anon.get("/api/auth/options").get_json() == {"phone_login": True}
+
+
+def test_add_member_needs_an_email_or_phone_and_phone_only_signs_in_by_text(users, app):
+    admin, fam = users[ADMIN_USER], users["_family"]
+    url = f"/api/families/{fam['id']}/members"
+    r = admin.post(url, json={"full_name": "No Way In"})
+    assert r.status_code == 400 and "email or their phone" in r.get_json()["error"]
+    # email: signs in with it and a temporary password they replace
+    r = admin.post(url, json={"full_name": "Em Ail", "email": "emma@example.com"}).get_json()
+    assert r["sign_in_with"] == "email" and r["temp_password"]
+    # phone only: a texted code, so no password to send and none to choose later
+    r = admin.post(url, json={"full_name": "Lola Phone", "phone": "5552013333"}).get_json()
+    assert r["sign_in_with"] == "phone" and r["temp_password"] is None
+    anon = app.test_client()
+    assert anon.post("/api/auth/send-code", json={"phone": "5552013333"}).status_code == 200
+    # with texted codes turned off for the clan, phone-only is refused (no way in)
+    assert admin.patch(f"/api/families/{fam['id']}", json={"allow_phone_login": False}).status_code == 200
+    r = admin.post(url, json={"full_name": "Lolo Phone", "phone": "5552014444"})
+    assert r.status_code == 400 and "add their email" in r.get_json()["error"]
