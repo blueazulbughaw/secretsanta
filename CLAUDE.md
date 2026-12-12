@@ -137,7 +137,7 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
 - Buttons (changed at the user's request, "green buttons are also welcome"): red with white
   text (`.btn-primary`/`.btn-secondary`) for most things; GREEN (`.btn-green`) for the
   "yes, do it" action - Save Changes, Create Event, Let In, Add Member, Send Them Their
-  Sign-In Details, I Bought This; `.btn-quiet` is WHITE with a red outline, for backing out or
+  Sign-In Details, I Bought This, Add to My List; `.btn-quiet` is WHITE with a red outline, for backing out or
   anything risky (Cancel, Decline, Remove, Reset Password, Make a New Code, Delete Event,
   Select everyone/Clear). `.btn-outline` is the dashboard's My Wishlist. Every "are you
   sure?" uses the app's popup (`askFirst` / `confirmDialog`), never the browser's confirm().

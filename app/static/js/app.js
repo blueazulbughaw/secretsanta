@@ -2889,7 +2889,7 @@ function renderWishForm(eventId, d, item) {
     </div>
     <div id="priceSummary" class="price-summary" aria-live="polite"></div>
     <div class="form-actions">
-      <button class="btn btn-primary" id="saveWishBtn">${editing ? "Save Changes" : "Add to My List"}</button>
+      <button class="btn btn-green" id="saveWishBtn">${editing ? "Save Changes" : "Add to My List"}</button>
       <button class="btn btn-quiet" id="cancelWishBtn">Cancel</button>
     </div>
   `, { card: true });
