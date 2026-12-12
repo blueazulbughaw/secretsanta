@@ -34,8 +34,10 @@ def mine(event_id):
         return err
     a = Assignment.query.filter_by(event_id=ev.id, giver_id=g.user.id).first()
     if not a:
+        drawn = Assignment.query.filter_by(event_id=ev.id).first() is not None
         return jsonify({"assigned": False,
-                        "message": "Names haven't been drawn yet, or you're not in this event."})
+                        "message": "You weren't in the name draw for this event." if drawn
+                        else "Names haven't been drawn yet."})
     if _live_pending(ev):
         # Live draw still counting down: nobody gets a name before the shared moment.
         return jsonify({"assigned": True, "revealed": False, "waiting": True,

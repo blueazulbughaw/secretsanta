@@ -1622,7 +1622,8 @@ async function pageSecuritySetup(forced, which = "profile") {
       <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Lets you sign in with a texted code instead of a password, and is how announcements can reach you by text.</p>
       ${FAMILY ? `
       <label for="profileHousehold">Household</label>
-      <select id="profileHousehold">${houseOpts}</select>` : ""}
+      <select id="profileHousehold">${houseOpts}</select>
+      ${households.length ? "" : `<p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Your clan admin hasn't added any households yet. They'll put you in one.</p>`}` : ""}
       <label for="aboutMe">About me</label>
       <textarea id="aboutMe" rows="3" maxlength="1000">${esc(ME.user.about_me)}</textarea>
       <label for="likes">My likes</label>
@@ -2233,7 +2234,7 @@ function dashEventBlock(e, d) {
 // that needs something, in this order - watch the giftee reveal, add a first wishlist
 // gift, finish setting up the account (phone, household), then go find the gift. Nothing
 // to do, no card. `mine` / `wishes` line up with `upcoming` (soonest first).
-function nextStep(upcoming, mine, wishes) {
+function nextStep(upcoming, mine, wishes, needsHouse) {
   const live = upcoming.map((e, i) => ({ e, d: mine[i], w: wishes[i] })).filter(x => x.e.status !== "completed");
   const reveal = live.find(x => x.d.assigned && !x.d.revealed);
   if (reveal) return {
@@ -2249,10 +2250,10 @@ function nextStep(upcoming, mine, wishes) {
       ,
     button: "Add a Gift Idea", path: `/events/${empty.e.id}/wishlist/new`, setup: true,
   };
-  if (!ME.user.phone || !FAMILY.household_id) return {
+  if (!ME.user.phone || needsHouse) return {
     title: "Finish setting up your account",
     text: [!ME.user.phone ? "Add your phone number so you can sign in with a texted code instead of a password." : "",
-           !FAMILY.household_id ? "Pick your household, so your clan can see who's grouped with who." : ""].join(" "),
+           needsHouse ? "Pick your household, so your clan can see who's grouped with who." : ""].join(" "),
     button: "Go to My Profile", path: "/profile", setup: true,
   };
   const shop = live.find(x => x.d.assigned);
@@ -2268,11 +2269,14 @@ function nextStep(upcoming, mine, wishes) {
 route(/^\/$/, async () => {
   // The whole Display Name: its first word is often a title ("Ate Glad", "Lola Mimi", "Uncle Bob")
   const first = (ME.user.full_name || "").trim() || "there";
-  const [all, anns, joinable] = await Promise.all([
+  const [all, anns, joinable, households] = await Promise.all([
     api.get(`/families/${FAMILY.id}/events`),
     api.get(`/families/${FAMILY.id}/announcements`),
     getJoinable(),
+    api.get(`/families/${FAMILY.id}/households`).catch(() => []),
   ]);
+  // No households in the clan yet = nothing to pick, so it can't hold their setup up
+  const needsHouse = !FAMILY.household_id && households.length > 0;
   // Only the events I'm joining (a clan admin can see the rest under Manage My Clan > Events).
   const upcoming = all.filter(e => e.i_am_participating && !eventHasHappened(e) && e.status !== "cancelled")
     .sort((x, y) => x.event_date.localeCompare(y.event_date));
@@ -2287,8 +2291,8 @@ route(/^\/$/, async () => {
 
   // The Getting started checklist covers the setup steps (wishlist, phone, household), so
   // "Your next step" only shows alongside it for what can't wait: reveal, shopping.
-  const startCard = memberStartCard(upcoming, wishes, joinable, mine);
-  let step = nextStep(upcoming, mine, wishes);
+  const startCard = memberStartCard(upcoming, wishes, joinable, mine, needsHouse);
+  let step = nextStep(upcoming, mine, wishes, needsHouse);
   if (step && step.setup && startCard) step = null;
   if (step) {
     sections.push(`
@@ -3613,7 +3617,7 @@ route(/^\/admin$/, async () => {
 // every single step is done, then it's gone (returns "").
 // (The next step's button already goes there, so it gets no "Where:" line - no doubling up.)
 // step = { done, title, text, where: [label, path], button: html,
-//          subs: [{ done, label, optional }] - smaller items inside one step }
+//          subs: [{ done, label, tag }] - smaller items inside one step; tag e.g. "optional" }
 function startStepsCard(steps, extraClass = "") {
   if (steps.every(st => st.done)) return "";
   const next = steps.findIndex(st => !st.done);
@@ -3628,7 +3632,7 @@ function startStepsCard(steps, extraClass = "") {
             ${st.done ? "" : `<p class="muted">${st.text}</p>`}
             ${!st.done && st.subs ? `<ul class="start-subs">${st.subs.map(sub => `
               <li class="${sub.done ? "is-done" : ""}"><span aria-hidden="true">${sub.done ? "✓" : "○"}</span>
-                ${esc(sub.label)}${sub.optional ? ' <span class="muted">(optional)</span>' : ""}</li>`).join("")}
+                <span>${esc(sub.label)}${sub.tag ? ` <span class="muted">(${esc(sub.tag)})</span>` : ""}</span></li>`).join("")}
             </ul>` : ""}
             ${!st.done && st.where && !(i === next && st.button) ? `<p class="start-where">Where: <a href="#${st.where[1]}">${esc(st.where[0])}</a></p>` : ""}
             ${i === next && st.button ? st.button : ""}
@@ -3664,7 +3668,7 @@ function gettingStartedCard(members, waiting, events) {
 // clan admin draws names - reveal your giftee. The wishlist step counts as done once there's a gift
 // on any upcoming event's list (or that list's deadline has passed). Shown until every step
 // is done. `mine` = assignments/mine per upcoming event.
-function memberStartCard(upcoming, wishes, joinable = [], mine = []) {
+function memberStartCard(upcoming, wishes, joinable = [], mine = [], needsHouse = true) {
   const live = upcoming.map((e, i) => ({ e, w: wishes[i], d: mine[i] || {} })).filter(x => x.e.status !== "completed");
   const listed = live.some(x => x.w.items.length || x.w.deadline_passed);
   const empty = live.find(x => !x.w.items.length && !x.w.deadline_passed);
@@ -3672,12 +3676,13 @@ function memberStartCard(upcoming, wishes, joinable = [], mine = []) {
   const revealed = live.some(x => x.d.assigned && x.d.revealed);
   const profileBtn = (label) => `<button class="btn btn-primary" onclick="go('/profile')">${label}</button>`;
   return startStepsCard([
-    { done: profileStarted() && !!FAMILY.household_id, title: "Set up your profile",
+    { done: profileStarted() && !needsHouse, title: "Set up your profile",
       text: "So your Secret Santa knows what to get you.",
       subs: [
         { done: profileStarted(), label: "A photo and a few things you like" },
-        { done: !!FAMILY.household_id, label: "Your household - who you live with, so you don't draw each other" },
-        { done: !!ME.user.phone, label: "Your phone number - then you can sign in with a texted code", optional: true },
+        { done: !!FAMILY.household_id, label: "Your household - who you live with, so you don't draw each other",
+          tag: !FAMILY.household_id && !needsHouse ? "your clan admin will add these" : "" },
+        { done: !!ME.user.phone, label: "Your phone number - then you can sign in with a texted code", tag: "optional" },
       ],
       where: ["My Profile", "/profile"], button: profileBtn("Set Up My Profile") },
     { done: live.length > 0, title: "Join an event",
