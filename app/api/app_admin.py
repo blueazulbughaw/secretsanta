@@ -54,6 +54,7 @@ def all_clans():
             "id": fam.id,
             "name": fam.name,
             "join_code": fam.join_code,
+            "skip_households": fam.skip_households,
             "created_at": fam.created_at.isoformat() if fam.created_at else None,
             "event_count": Event.query.filter_by(family_id=fam.id).count(),
             "members": people,

@@ -342,12 +342,19 @@ Secret Santa: family gift-exchange app. Flask + SQLAlchemy + MySQL + vanilla JS 
   (and any past) events on the sidebar's "Events" page (`/events`: upcoming on top, past below, one card
   per event laid out like the dashboard; `/past` redirects there). The admin's full list is
   Manage My Clan > Manage Events.
-- Clan rules card on Manage My Clan: three switches, each saving on tick - "Everyone can see and buy
+- Clan rules card on Manage My Clan: switches, each saving on tick - "Everyone can see and buy
   from every wishlist" (`open_wishlists`), "Gift cards are allowed on wishlists"
   (`allow_gift_cards`: off = a gift mentioning a gift card is refused and the other clan admins
   are notified with the exact words typed) and "Members can see past events"
   (`show_past_events`: off = members don't see events that are over, enforced in
   `require_event_access`; admins see all).
+- Clans without households (added at the user's request, for groups of friends): the Clan rules
+  switch "Don't use households" (`families.skip_households`, default off). On = no household
+  anywhere (menu, both checklists, My Profile, Members, event pages and form, reports, help -
+  `noHouses()` in app.js; use it for any new household UI), the draw needs none and anyone can
+  draw anyone (`_ignores_households` in matching_service). It can only be changed while the clan
+  has NO events (server-enforced, the checkbox is greyed out); household names/members
+  themselves stay editable as before.
 - Event edit page report (clan admins, under the form, `mountEventReport` in app.js, GET
   /events/:id/report): "No gifts on their wishlist yet" (Name | Household | Nudge, then "Nudge
   sent <date time>" from `event_participants.nudged_at`) and "Tried to add a gift card" (Name |

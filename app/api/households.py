@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 
 from ..extensions import db
-from ..models import Household, FamilyMember
+from ..models import Family, Household, FamilyMember
 from ..utils import clean_text, json_body
 from ..middleware.auth import require_auth, require_family_member, require_family_admin
 
@@ -26,6 +26,8 @@ def create_household(family_id):
     _, err = require_family_admin(family_id)
     if err:
         return err
+    if Family.query.get(family_id).skip_households:
+        return jsonify({"error": "This clan doesn't use households."}), 400
     name = clean_text(json_body().get("name"), HOUSEHOLD_NAME_MAX, "Household name")
     if not name:
         return jsonify({"error": "Please give the household a name."}), 400

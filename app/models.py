@@ -119,6 +119,9 @@ class Family(db.Model):
     # False: this clan's members can't sign in with a texted code (password only). The app
     # admin's switch (AppSetting "phone_login") turns it off for everyone.
     allow_phone_login = db.Column(db.Boolean, nullable=False, default=True)
+    # True: a clan that isn't split into households (e.g. a group of friends): nobody needs
+    # one for the draw and the app never mentions them. Fixed once the clan has an event.
+    skip_households = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
     # Sales tax %, for the "estimated price with tax" shown on gifts. California's
     # statewide rate by default; the clan admin sets their city's on Manage My Clan.
     sales_tax_rate = db.Column(db.Numeric(5, 3), nullable=False, default=7.25, server_default="7.250")

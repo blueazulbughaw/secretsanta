@@ -2383,7 +2383,8 @@ def test_clan_admin_can_limit_members_to_their_giftees_wishlist(users):
     r = admin.patch(f"/api/families/{fid}", json={"open_wishlists": False})
     assert r.status_code == 200 and r.get_json()["family"] == {"id": fid, "name": "Test Fam", "open_wishlists": False,
                                                                  "allow_gift_cards": True, "show_past_events": True,
-                                                                 "allow_phone_login": True, "sales_tax_rate": 7.25}
+                                                                 "allow_phone_login": True, "skip_households": False,
+                                                                 "sales_tax_rate": 7.25}
     assert bob.get(f"/api/families/{fid}").get_json()["open_wishlists"] is False
 
     giftee = bob.get(f"/api/events/{eid}/assignments/mine").get_json()["giftee_user_id"]
@@ -2798,3 +2799,47 @@ def test_a_member_can_join_an_upcoming_event_until_names_are_drawn(users):
     # past events can't be joined
     old = admin.post(f"/api/families/{fam['id']}/events", json={"name": "Old", "event_date": "2001-01-01"}).get_json()["event"]
     assert bob.post(f"/api/events/{old['id']}/join").status_code == 400
+
+
+def test_a_clan_of_friends_can_skip_households_until_its_first_event(app, users):
+    admin, bob = users[ADMIN_USER], users["bob"]
+    fam = setup_family(users)
+    fid = fam["id"]
+    url = f"/api/families/{fid}"
+    house = admin.post(f"{url}/households", json={"name": "Old House"}).get_json()["household"]["id"]
+    assert bob.patch(f"{url}/my-household", json={"household_id": house}).status_code == 200
+    assert admin.get(url).get_json()["skip_households"] is False          # families by default
+
+    assert bob.patch(url, json={"skip_households": True}).status_code == 403
+    assert admin.patch(url, json={"skip_households": "maybe"}).status_code == 400
+    r = admin.patch(url, json={"skip_households": True})
+    assert r.status_code == 200 and r.get_json()["family"]["skip_households"] is True
+    mine = next(f for f in bob.get("/api/auth/me").get_json()["families"] if f["id"] == fid)
+    assert mine["skip_households"] is True
+
+    # households are out of the picture: none can be made or picked
+    assert admin.post(f"{url}/households", json={"name": "New House"}).status_code == 400
+    assert bob.patch(f"{url}/my-household", json={"household_id": house}).status_code == 400
+
+    # it can be changed back and forth until there's an event, then it's fixed
+    assert admin.patch(url, json={"skip_households": False}).status_code == 200
+    assert admin.patch(url, json={"skip_households": True}).status_code == 200
+    ev = admin.post(f"{url}/events", json={"name": "Friendsmas", "event_date": future_date()}).get_json()["event"]
+    r = admin.patch(url, json={"skip_households": False})
+    assert r.status_code == 400 and "event" in r.get_json()["error"]
+    assert admin.get(url).get_json()["skip_households"] is True
+    assert admin.patch(url, json={"skip_households": True, "name": "Friends"}).status_code == 200  # no change
+
+    # nobody needs a household for the draw
+    join_everyone(users, ev)
+    r = admin.post(f"/api/events/{ev['id']}/assignments/generate")
+    assert r.status_code == 200 and r.get_json()["matched"] == 3
+
+
+def test_a_clan_with_an_event_cannot_start_skipping_households(users):
+    admin = users[ADMIN_USER]
+    url = f"/api/families/{setup_family(users)['id']}"
+    ev = admin.post(f"{url}/events", json={"name": "Xmas", "event_date": future_date()}).get_json()["event"]
+    assert admin.patch(url, json={"skip_households": True}).status_code == 400
+    assert admin.delete(f"/api/events/{ev['id']}").status_code == 200
+    assert admin.patch(url, json={"skip_households": True}).status_code == 200   # no events left

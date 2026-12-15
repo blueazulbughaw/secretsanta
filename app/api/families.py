@@ -40,6 +40,8 @@ def _clean_join_code(raw):
 def _household_id(raw, family_id):
     """A household choice for this clan: None for no household, else its id."""
     hid = parse_id(raw, "That household")
+    if hid is not None and Family.query.get(family_id).skip_households:
+        raise InputError("This clan doesn't use households.")
     if hid is not None and not Household.query.filter_by(id=hid, family_id=family_id).first():
         raise InputError("That household doesn't exist in this clan.")
     return hid
@@ -208,7 +210,8 @@ def new_join_code(family_id):
 CLAN_SWITCHES = {"open_wishlists": "Everyone sees every wishlist",
                  "allow_gift_cards": "Gift cards allowed",
                  "show_past_events": "Members see past events",
-                 "allow_phone_login": "Sign in with a texted code"}
+                 "allow_phone_login": "Sign in with a texted code",
+                 "skip_households": "Don't use households"}
 
 
 def _settings(fam):
@@ -260,7 +263,12 @@ def rename_family(family_id):
         fam.name = name
     for field, label in CLAN_SWITCHES.items():
         if field in data:
-            setattr(fam, field, parse_bool(data[field], label))
+            value = parse_bool(data[field], label)
+            if (field == "skip_households" and value != fam.skip_households
+                    and Event.query.filter_by(family_id=family_id).first()):
+                raise InputError("This clan already has an event, so whether it uses households "
+                                 "can't be changed anymore.")
+            setattr(fam, field, value)
     if "sales_tax_rate" in data:
         fam.sales_tax_rate = parse_tax_rate(data["sales_tax_rate"])
     db.session.commit()

@@ -176,7 +176,7 @@ All JSON, prefixed `/api`. 🔒 = auth required, 👑 = family admin.
 
 **Validation gate (runs first, returns human-readable errors):**
 1. Event status must be `open`.
-2. Every checked participant must belong to a household → else: "Assign ___ to a household first."
+2. Every checked participant must belong to a household (skipped, with rule 5, when the clan has `families.skip_households`; that flag can only change while the clan has no events) → else: "Assign ___ to a household first."
 3. Every participant must have `is_participating = 1`.
 4. Minimum 3 participants (2-person "secret" santa isn't secret).
 5. If `allow_same_household = 0`: no household may contain more than ⌊n/2⌋ participants, otherwise a valid matching is mathematically impossible → tell the admin exactly that.

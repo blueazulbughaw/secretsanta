@@ -79,6 +79,7 @@ CREATE TABLE families (
   sales_tax_rate DECIMAL(5,3) NOT NULL DEFAULT 7.250,  -- % for gifts' "with tax" price (California statewide)
   show_past_events TINYINT(1) NOT NULL DEFAULT 1,  -- 0 = members don't see events that are over
   allow_phone_login TINYINT(1) NOT NULL DEFAULT 1, -- 0 = members sign in with a password only
+  skip_households TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = no households (friends); fixed once the clan has an event
   CONSTRAINT fk_families_creator FOREIGN KEY (created_by)
     REFERENCES users(id) ON DELETE RESTRICT,
   INDEX idx_families_join_code (join_code)

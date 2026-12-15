@@ -168,7 +168,7 @@ const NAV = [
   { key: "messages", label: "My Messages", href: "/messages" },
   { key: "admin", label: "Manage My Clan", href: "/admin", adminOnly: true, children: [
     { key: "members", href: "/admin/members", label: "Members" },
-    { key: "groups", href: "/admin/groups", label: "Households" },
+    { key: "groups", href: "/admin/groups", label: "Households", households: true },
     { key: "manage-events", href: "/admin/events", label: "Manage Events" },
     { key: "announce", href: "/admin/announce", label: "Post Announcement" },
     { key: "tutorials", href: "/admin/tutorials", label: "Admin Tutorials" },
@@ -191,13 +191,18 @@ function navChildHtml(item, activePath) {
   if (!href) return `<span class="nav-link nav-child nav-disabled">${esc(item.label)}</span>`;
   return `<a href="#${href}" class="nav-link nav-child ${activePath === href ? "active" : ""}">${esc(item.label)}</a>`;
 }
+// This clan doesn't use households (Clan rules > "Don't use households", e.g. a group of
+// friends): nothing in the app mentions them.
+const noHouses = () => !!(FAMILY && FAMILY.skip_households);
+
 function navItemHtml(item, activePath) {
   const href = navHref(item);
   if (item.children) {
     if (!href) return `<span class="nav-link nav-disabled">${esc(item.label)}</span>`;
-    const childHrefs = item.children.map(navHref);
+    const children = item.children.filter(c => !(c.households && noHouses()));
+    const childHrefs = children.map(navHref);
     const isActive = activePath === href || childHrefs.some(h => h && activePath === h);
-    const kids = item.children.map(c => navChildHtml(c, activePath)).join("");
+    const kids = children.map(c => navChildHtml(c, activePath)).join("");
     return `
       <div class="nav-group ${isActive ? "expanded" : ""}">
         <a href="#${href}" class="nav-link nav-parent ${isActive ? "active" : ""}">
@@ -1589,7 +1594,7 @@ async function pageSecuritySetup(forced, which = "profile") {
   // at, so Save can tell whether either one actually changed.
   const originalPhoneNational = nationalPartOf(ME.user.phone);
   const originalPhoneCountry = guessCountryIso(ME.user.phone);
-  const households = FAMILY && showProfile ? await api.get(`/families/${FAMILY.id}/households`) : [];
+  const households = FAMILY && showProfile && !noHouses() ? await api.get(`/families/${FAMILY.id}/households`) : [];
   const houseOpts = `<option value="">Not in a household yet</option>` +
     households.map(h => `<option value="${h.id}" ${h.id === FAMILY?.household_id ? "selected" : ""}>${esc(h.name)}</option>`).join("");
   const profileCard = `
@@ -1620,7 +1625,7 @@ async function pageSecuritySetup(forced, which = "profile") {
         <input id="profilePhone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel" value="${esc(originalPhoneNational)}">
       </div>
       <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Lets you sign in with a texted code instead of a password, and is how announcements can reach you by text.</p>
-      ${FAMILY ? `
+      ${FAMILY && !noHouses() ? `
       <label for="profileHousehold">Household</label>
       <select id="profileHousehold">${houseOpts}</select>
       ${households.length ? "" : `<p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Your clan admin hasn't added any households yet. They'll put you in one.</p>`}` : ""}
@@ -1860,7 +1865,7 @@ async function pageSecuritySetup(forced, which = "profile") {
       // Household lives on the membership, not the user, and needs its own endpoint -
       // the only Members-table field a member can set for themselves (see
       // update_my_household's docstring).
-      if (FAMILY) {
+      if (FAMILY && !noHouses()) {
         const hid = val("profileHousehold") ? Number(val("profileHousehold")) : null;
         if (hid !== FAMILY.household_id) {
           const hr = await api.patch(`/families/${FAMILY.id}/my-household`, { household_id: hid });
@@ -1977,7 +1982,7 @@ function pageHelp() {
       ["I don't see an event my family is talking about.", `<p>If it's not under "Events you can join", names may already have been drawn, or it's over. Ask your clan admin to add you.</p>`],
     ] },
     { title: "My profile and settings", items: [
-      ["How do I add my photo or change my name?", `<p>Tap ${B("My Profile")} in the menu, just under ${B("My Dashboard")}. Change your photo, the name your family sees, your phone, household, and the things you like, then tap ${B("Save Profile")}.</p>`],
+      ["How do I add my photo or change my name?", `<p>Tap ${B("My Profile")} in the menu, just under ${B("My Dashboard")}. Change your photo, the name your family sees, your phone, ${noHouses() ? "" : "household, "}and the things you like, then tap ${B("Save Profile")}.</p>`],
       ["The words are too small. Can I make them bigger?", `<p>Yes. Go to ${B("Settings")} and tick ${B("Larger text on this device")}. It only changes this phone or computer.</p>`],
       ["How do I get a notice on my phone when something happens?", S(
         `Go to ${B("Settings")}.`,
@@ -2011,13 +2016,14 @@ route(/^\/admin\/tutorials$/, () => {
       ["The registration link got shared with the wrong person.", `<p>On ${B("Manage My Clan")}, tap ${B("Make a New Code")}. The old link and code stop working right away. Share the new one with your family.</p>`],
       ["How do I make someone else a clan admin too?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, tick ${B("Clan admin")}, and tap ${B("Save Changes")}.</p>`],
     ] },
-    { title: "Households", items: [
+    ...(noHouses() ? [] : [{ title: "Households", items: [
       ["What is a household and why does it matter?", `<p>A household is people who live together (for example, a couple and their kids). When names are drawn, nobody gets someone from their own household - so you won't just buy for your spouse.</p>`],
       ["How do I set up households?", S(
         `Go to ${B("Households")}, type a name (like "Lola's House") and tap ${B("Add Household")}.`,
         `Go to ${B("Members")}, tap ${B("Edit")} beside each person, pick their household, and tap ${B("Save Changes")}.`) +
         `<p>Everyone in an event needs a household before names can be drawn. Members can also pick their own on My Profile.</p>`],
-    ] },
+      ["We're a group of friends. Do we need households?", `<p>No. Before you create your first event, go to ${B("Manage My Clan")} and tick ${B("Don't use households")} under "Clan rules". It can't be changed once your clan has an event.</p>`],
+    ] }]),
     { title: "Events and drawing names", items: [
       ["How do I start an event?", S(
         `Go to ${B("Manage Events")} and tap ${B("+ Create an Event")}.`,
@@ -2050,7 +2056,7 @@ route(/^\/admin\/tutorials$/, () => {
     ] },
     { title: "Helping someone", items: [
       ["Someone forgot their password.", `<p>They can tap ${B("Phone number")} at the top of the sign-in page and get a texted code, if their phone number is on their account. If not, go to ${B("Members")}, tap ${B("Edit")} beside their name, then ${B("Reset Password")}, and tap ${B("Send Them Their Sign-In Details")}.</p>`],
-      ["How do I fix someone's name, email, phone or household?", `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, change it, and tap ${B("Save Changes")}.</p>`],
+      [`How do I fix someone's name, email${noHouses() ? " or phone" : ", phone or household"}?`, `<p>Go to ${B("Members")}, tap ${B("Edit")} beside their name, change it, and tap ${B("Save Changes")}.</p>`],
     ] },
     { title: "Clan rules", items: [
       ["What do the switches on Manage My Clan do?", `<p>They save as soon as you tick them:</p><ul>
@@ -2276,7 +2282,7 @@ route(/^\/$/, async () => {
     api.get(`/families/${FAMILY.id}/households`).catch(() => []),
   ]);
   // No households in the clan yet = nothing to pick, so it can't hold their setup up
-  const needsHouse = !FAMILY.household_id && households.length > 0;
+  const needsHouse = !noHouses() && !FAMILY.household_id && households.length > 0;
   // Only the events I'm joining (a clan admin can see the rest under Manage My Clan > Events).
   const upcoming = all.filter(e => e.i_am_participating && !eventHasHappened(e) && e.status !== "cancelled")
     .sort((x, y) => x.event_date.localeCompare(y.event_date));
@@ -2480,7 +2486,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
   const household = (u) => u.household_name ? esc(u.household_name)
     : isAdmin && ev.status === "open" ? "⚠ No household yet" : "—";
   const rows = people.map(u => `
-    <li><a class="person-link person-row" href="#/events/${id}/clan/${u.id}">${avatarHtml(u, "avatar-sm")}<span>${esc(u.display_name)}${u.id === ME.user.id ? ` <span class="muted">(you)</span>` : ""}</span><span class="person-household">${household(u)}</span></a></li>`).join("");
+    <li><a class="person-link person-row" href="#/events/${id}/clan/${u.id}">${avatarHtml(u, "avatar-sm")}<span>${esc(u.display_name)}${u.id === ME.user.id ? ` <span class="muted">(you)</span>` : ""}</span>${noHouses() ? "" : `<span class="person-household">${household(u)}</span>`}</a></li>`).join("");
   render(ev.name, `
     ${ev.status === "completed" ? archivedBanner() : ""}
     <section class="card">
@@ -2503,7 +2509,7 @@ route(/^\/events\/(\d+)$/, async (id) => {
     <section class="card">
       <h2>Who's coming (${people.length})</h2>
       ${people.length
-        ? `<div class="list-head people-head">Household</div><ul class="people-rows">${rows}</ul>`
+        ? `${noHouses() ? "" : `<div class="list-head people-head">Household</div>`}<ul class="people-rows">${rows}</ul>`
         : `<p class="muted" style="margin:0">No one has been added to this event yet.</p>`}
     </section>
     ${isAdmin ? `
@@ -3045,7 +3051,7 @@ function colorDotsHtml(colors) {
 function idCardHtml(user, household = "") {
   const name = user.display_name || user.full_name;
   const rows = [
-    ["Household", household ? esc(household) : ""],
+    ["Household", household && !noHouses() ? esc(household) : ""],
     ["About me", user.about_me ? esc(user.about_me) : ""],
     ["Likes", user.likes ? esc(user.likes) : ""],
     ["Favorite colors", colorDotsHtml(user.favorite_colors)],
@@ -3274,7 +3280,7 @@ route(/^\/app-admin$/, async () => {
         <p class="muted" style="margin-top:0">Created ${esc(created(c.created_at))} · Code ${esc(c.join_code)} · ${plural(c.members.length, "member", "members")} · ${plural(c.event_count, "event", "events")}</p>
         <p><strong>Clan admins:</strong> ${admins.length ? esc(admins.join(", ")) : "none"}</p>
         ${c.members.length
-          ? `<div class="list-head">Household</div><ul class="name-list">${c.members.map(m => personRow(m, true)).join("")}</ul>`
+          ? `${c.skip_households ? "" : `<div class="list-head">Household</div>`}<ul class="name-list">${c.members.map(m => personRow(m, !c.skip_households)).join("")}</ul>`
           : `<p class="muted">No members.</p>`}
         ${c.waiting.length ? `<p class="muted">Waiting for approval: ${esc(c.waiting.map(w => `${w.display_name} (${w.username})`).join(", "))}</p>` : ""}
         ${mine && c.id !== FAMILY?.id ? `<button class="btn btn-secondary" data-open-clan="${c.id}">Switch to This Clan</button>` : ""}
@@ -3509,6 +3515,10 @@ const CLAN_SWITCHES = [
   { field: "allow_phone_login", label: "Members can sign in with a texted code",
     off: "When this is off, members sign in with their username and password only.",
     onSaved: "Members can sign in with a texted code.", offSaved: "Members now sign in with a password only." },
+  { field: "skip_households", label: "Don't use households", beforeEvents: true,
+    off: "For a group of friends, for example. Nobody needs a household, and anyone can draw anyone. You can only change this before your clan's first event.",
+    locked: "This can't be changed anymore, because your clan already has an event.",
+    onSaved: "Households are turned off.", offSaved: "Households are turned on." },
 ];
 
 route(/^\/admin$/, async () => {
@@ -3540,8 +3550,8 @@ route(/^\/admin$/, async () => {
     <section class="card form-card">
       <h2>Clan rules</h2>
       ${CLAN_SWITCHES.map(c => `
-      <div class="check-row"><input type="checkbox" id="sw_${c.field}" data-switch="${c.field}" ${fam[c.field] ? "checked" : ""}><label for="sw_${c.field}" style="margin:0">${c.label}</label></div>
-      <p class="muted switch-hint">${c.off}</p>`).join("")}
+      <div class="check-row"><input type="checkbox" id="sw_${c.field}" data-switch="${c.field}" ${fam[c.field] ? "checked" : ""} ${c.beforeEvents && events.length ? "disabled" : ""}><label for="sw_${c.field}" style="margin:0">${c.label}</label></div>
+      <p class="muted switch-hint">${c.beforeEvents && events.length ? c.locked : c.off}</p>`).join("")}
       <div id="wishMsg"></div>
     </section>
 
@@ -3555,9 +3565,9 @@ route(/^\/admin$/, async () => {
     </section>
 
     ${nameListCard("Events", events.map(e => ({ name: e.name, href: `/events/${e.id}` })), "No events yet.", "/admin/events", "Manage Events")}
-    ${nameListCard("Clan Members", members.map(m => ({ name: m.user.display_name, href: `/members/${m.user.id}`, note: m.household_name || "—" }))
-      .sort((x, y) => byName(x.name, y.name)), "No members yet.", "/admin/members", "Manage Clan Members", "Household")}
-    ${nameListCard("Households", households.map(h => h.name).sort(byName), "No households yet.", "/admin/groups", "Manage Household Names")}
+    ${nameListCard("Clan Members", members.map(m => ({ name: m.user.display_name, href: `/members/${m.user.id}`, note: noHouses() ? "" : m.household_name || "—" }))
+      .sort((x, y) => byName(x.name, y.name)), "No members yet.", "/admin/members", "Manage Clan Members", noHouses() ? "" : "Household")}
+    ${noHouses() ? "" : nameListCard("Households", households.map(h => h.name).sort(byName), "No households yet.", "/admin/groups", "Manage Household Names")}
 
     <section class="card form-card">
       <h2>Announcements</h2>
@@ -3592,7 +3602,15 @@ route(/^\/admin$/, async () => {
     const c = CLAN_SWITCHES.find(x => x.field === box.dataset.switch);
     try {
       await api.patch(`/families/${FAMILY.id}`, { [c.field]: box.checked });
-      document.getElementById("wishMsg").innerHTML = alertBox(`Saved. ${box.checked ? c.onSaved : c.offSaved}`, true);
+      if (c.field === "skip_households") {
+        // The menu, the checklist and this page's household cards all change with it
+        FAMILY.skip_households = box.checked;
+        await navigate();
+      }
+      const msg = document.getElementById("wishMsg");
+      if (!msg) return;
+      msg.innerHTML = alertBox(`Saved. ${box.checked ? c.onSaved : c.offSaved}`, true);
+      if (c.field === "skip_households") msg.scrollIntoView({ block: "center" });
     } catch (e) { box.checked = !box.checked; showError(e); }
   });
   document.getElementById("newCodeBtn").onclick = async () => {
@@ -3643,7 +3661,8 @@ function startStepsCard(steps, extraClass = "") {
 }
 
 // Manage My Clan, while a clan is new: invite, households, first event, draw names. The
-// households step is done once every member is in one (names can't be drawn until then).
+// households step is done once every member is in one (names can't be drawn until then);
+// a clan that doesn't use households has no such step.
 function gettingStartedCard(members, waiting, events, households) {
   const drawnEv = events.find(e => e.status === "matched" || e.status === "completed");
   const openEv = events.find(e => e.status === "open");
@@ -3655,14 +3674,14 @@ function gettingStartedCard(members, waiting, events, households) {
       text: "Send them the registration link (the code card at the bottom of this page), or add them yourself on the Members page. You let each person in when they sign up.",
       where: ["Members", "/admin/members"],
       button: `<button class="btn btn-primary" id="startShareBtn">Share Registration Link</button><div id="startMsg"></div>` },
-    { done: households.length > 0 && homeless.length === 0, title: "Set up households",
+    ...(noHouses() ? [] : [{ done: households.length > 0 && homeless.length === 0, title: "Set up households",
       text: !households.length
-        ? "Make one for each home (like \"The Cruz House\"), then put each person in theirs, so people who live together don't draw each other. Everyone needs one before you can draw names."
+        ? "Make one for each home (like \"The Cruz House\"), then put each person in theirs, so people who live together don't draw each other. Everyone needs one before you can draw names. <strong>Just a group of friends?</strong> Tick \"Don't use households\" under Clan rules below, before you create an event."
         : `Not in a household yet: ${names}. Tap Edit beside each name on the Members page to pick theirs.`,
       where: households.length ? ["Members", "/admin/members"] : ["Households", "/admin/groups"],
       button: households.length
         ? `<button class="btn btn-primary" onclick="go('/admin/members')">Go to Members</button>`
-        : `<button class="btn btn-primary" onclick="go('/admin/groups')">Add Households</button>` },
+        : `<button class="btn btn-primary" onclick="go('/admin/groups')">Add Households</button>` }]),
     { done: events.length > 0, title: "Create your first event",
       text: "Pick a name and a date, and tick who's joining.",
       where: ["Manage Events", "/admin/events"],
@@ -3692,8 +3711,8 @@ function memberStartCard(upcoming, wishes, joinable = [], mine = [], needsHouse 
       text: "So your Secret Santa knows what to get you.",
       subs: [
         { done: profileStarted(), label: "A photo and a few things you like" },
-        { done: !!FAMILY.household_id, label: "Your household - who you live with, so you don't draw each other",
-          tag: !FAMILY.household_id && !needsHouse ? "your clan admin will add these" : "" },
+        ...(noHouses() ? [] : [{ done: !!FAMILY.household_id, label: "Your household - who you live with, so you don't draw each other",
+          tag: !FAMILY.household_id && !needsHouse ? "your clan admin will add these" : "" }]),
         { done: !!ME.user.phone, label: "Your phone number - then you can sign in with a texted code", tag: "optional" },
       ],
       where: ["My Profile", "/profile"], button: profileBtn("Set Up My Profile") },
@@ -3730,7 +3749,7 @@ route(/^\/admin\/members$/, async () => {
     <tr>
       <td data-label="Display Name"><strong>${esc(m.user.full_name || m.user.username)}</strong>${m.role === "admin" ? ' <span class="status-tag">Clan admin</span>' : ""}</td>
       <td data-label="Signs in with">${esc(signInWithText(m.user))}</td>
-      <td data-label="Household">${esc(m.household_name || "—")}</td>
+      ${noHouses() ? "" : `<td data-label="Household">${esc(m.household_name || "—")}</td>`}
       <td class="table-actions"><button class="btn btn-secondary btn-row" data-edit="${m.membership_id}">Edit</button></td>
     </tr>`;
 
@@ -3749,7 +3768,7 @@ route(/^\/admin\/members$/, async () => {
     </section>` : ""}
     <div class="table-wrap">
       <table class="data" id="membersTable">
-        <thead><tr><th>Display Name</th><th>Signs in with</th><th>Household</th><th></th></tr></thead>
+        <thead><tr><th>Display Name</th><th>Signs in with</th>${noHouses() ? "" : "<th>Household</th>"}<th></th></tr></thead>
         <tbody>${members.sort(byName).map(memberRow).join("")}</tbody>
       </table>
     </div>
@@ -3789,8 +3808,8 @@ function openAddMember(houseOpts) {
       <label for="newPhone">Phone</label>
       <div class="phone-field">${countrySelectHTML("newPhoneCountry")}<input id="newPhone" type="tel" inputmode="tel" maxlength="30"></div>
       <p class="muted" style="font-size:.85rem;margin:.4rem 0 0">Add their email or their phone number (at least one) - that's how they'll sign in. With only a phone number they sign in with a texted code, no password.</p>
-      <label for="newHouse">Household</label>
-      <select id="newHouse">${houseOpts(null)}</select>
+      ${noHouses() ? "" : `<label for="newHouse">Household</label>
+      <select id="newHouse">${houseOpts(null)}</select>`}
       <div class="check-row"><input type="checkbox" id="newAdmin"><label for="newAdmin" style="margin:0">Clan admin</label></div>
       <div id="addMsg"></div>
       <button class="btn btn-green" data-add>Add Member</button>
@@ -3809,7 +3828,7 @@ function openAddMember(houseOpts) {
       const r = await api.post(`/families/${FAMILY.id}/members`, {
         full_name: v("#newName"), email: v("#newEmail"),
         phone: v("#newPhone"), phone_country: v("#newPhoneCountry"),
-        household_id: v("#newHouse") ? Number(v("#newHouse")) : null,
+        ...(noHouses() ? {} : { household_id: v("#newHouse") ? Number(v("#newHouse")) : null }),
         role: box.querySelector("#newAdmin").checked ? "admin" : "member",
       });
       close();
@@ -3837,8 +3856,8 @@ function openMemberEditor(m, houseOpts) {
       <div class="phone-field">${countrySelectHTML("edPhoneCountry", guessCountryIso(u.phone))}<input id="edPhone" type="tel" inputmode="tel" maxlength="30" value="${esc(nationalPartOf(u.phone))}"></div>
       <label for="edUsername">Username</label>
       <input id="edUsername" maxlength="60" value="${esc(u.username)}" autocapitalize="none" autocomplete="off" spellcheck="false">
-      <label for="edHouse">Household</label>
-      <select id="edHouse">${houseOpts(m.household_id)}</select>
+      ${noHouses() ? "" : `<label for="edHouse">Household</label>
+      <select id="edHouse">${houseOpts(m.household_id)}</select>`}
       <div class="check-row"><input type="checkbox" id="edAdmin" ${m.role === "admin" ? "checked" : ""}><label for="edAdmin" style="margin:0">Clan admin</label></div>
       <div id="edMsg"></div>
       <button class="btn btn-green" data-save>Save Changes</button>
@@ -3862,7 +3881,7 @@ function openMemberEditor(m, houseOpts) {
       await api.patch(base, {
         full_name: v("#edName"), username: v("#edUsername"), email: v("#edEmail"),
         phone: v("#edPhone"), phone_country: v("#edPhoneCountry"),
-        household_id: v("#edHouse") ? Number(v("#edHouse")) : null,
+        ...(noHouses() ? {} : { household_id: v("#edHouse") ? Number(v("#edHouse")) : null }),
         role: box.querySelector("#edAdmin").checked ? "admin" : "member",
       });
       close();
@@ -3940,6 +3959,7 @@ function showSignInDetails(name, who, password, isNew) {
 }
 
 route(/^\/admin\/groups$/, async () => {
+  if (noHouses()) return go("/admin");
   const households = await api.get(`/families/${FAMILY.id}/households`);
 
   function groupRow(hh) {
@@ -4041,7 +4061,7 @@ async function deleteEvent(ev, done) {
 
 function eventCard(e) {
   const st = eventStatus(e);
-  const rules = [e.use_codenames ? "Fun codenames" : "", e.allow_same_household ? "Same-household matches allowed" : ""]
+  const rules = [e.use_codenames ? "Fun codenames" : "", e.allow_same_household && !noHouses() ? "Same-household matches allowed" : ""]
     .filter(Boolean).join(" · ");
   const card = h(`<a class="wish-card card-link event-card" href="#/events/${e.id}">
     <div class="wish-card-head">
@@ -4089,6 +4109,9 @@ async function mountEventReport(ev) {
   $app.append(holder);
   let r;
   try { r = await api.get(`/events/${ev.id}/report`); } catch (_) { return; }
+  const houseHead = noHouses() ? "" : "<th>Household</th>";
+  const houseCell = (x) => noHouses() ? ""
+    : `<td data-label="Household">${esc(x.household) || `<span class="muted">—</span>`}</td>`;
   const nudgeCell = (p) => `
     <span class="table-actions nudge-cell">
       <button class="btn btn-primary btn-row" data-nudge="${p.user_id}" data-name="${esc(p.name)}">${p.nudged_at ? "Nudge Again" : "Nudge"}</button>
@@ -4100,11 +4123,11 @@ async function mountEventReport(ev) {
       <p class="muted" style="margin-top:0">People joining this event who haven't added anything. Tap Nudge to send them a reminder - it pops up on their phone.</p>
       ${r.no_wishlist.length ? `
       <div class="table-wrap"><table class="data">
-        <colgroup><col style="width:32%"><col style="width:26%"><col style="width:42%"></colgroup>
-        <thead><tr><th>Name</th><th>Household</th><th></th></tr></thead>
+        ${noHouses() ? "" : `<colgroup><col style="width:32%"><col style="width:26%"><col style="width:42%"></colgroup>`}
+        <thead><tr><th>Name</th>${houseHead}<th></th></tr></thead>
         <tbody>${r.no_wishlist.map(p => `<tr>
           <td data-label="Name">${esc(p.name)}</td>
-          <td data-label="Household">${esc(p.household) || `<span class="muted">—</span>`}</td>
+          ${houseCell(p)}
           <td>${nudgeCell(p)}</td></tr>`).join("")}</tbody>
       </table></div>` : `<p class="muted">🎉 Everyone has added at least one gift.</p>`}
     </section>
@@ -4113,11 +4136,11 @@ async function mountEventReport(ev) {
       <p class="muted" style="margin-top:0">Gifts that were turned away because your clan doesn't allow gift cards.</p>
       ${r.gift_card_attempts.length ? `
       <div class="table-wrap"><table class="data">
-        <colgroup><col style="width:24%"><col style="width:22%"><col style="width:36%"><col style="width:18%"></colgroup>
-        <thead><tr><th>Name</th><th>Household</th><th>What they typed</th><th>When</th></tr></thead>
+        ${noHouses() ? "" : `<colgroup><col style="width:24%"><col style="width:22%"><col style="width:36%"><col style="width:18%"></colgroup>`}
+        <thead><tr><th>Name</th>${houseHead}<th>What they typed</th><th>When</th></tr></thead>
         <tbody>${r.gift_card_attempts.map(a => `<tr>
           <td data-label="Name">${esc(a.name)}</td>
-          <td data-label="Household">${esc(a.household) || `<span class="muted">—</span>`}</td>
+          ${houseCell(a)}
           <td data-label="What they typed">${esc(a.typed)}</td>
           <td data-label="When">${esc(fmtWhen(a.at))}</td></tr>`).join("")}</tbody>
       </table></div>` : `<p class="muted">Nobody has tried to add a gift card.</p>`}
@@ -4150,7 +4173,7 @@ async function renderEventForm(ev) {
     <label class="check-row">
       <input type="checkbox" data-uid="${m.user.id}" ${joining.has(m.user.id) ? "checked" : ""}>
       <span>${esc(m.user.display_name)}
-        <span class="muted">${m.household_id ? "• " + esc(houseName[m.household_id] || "") : "• ⚠ no household yet"}</span></span>
+        <span class="muted">${noHouses() ? "" : m.household_id ? "• " + esc(houseName[m.household_id] || "") : "• ⚠ no household yet"}</span></span>
     </label>`).join("");
 
   // After the draw, who's joining and the draw rules are locked; the event
@@ -4212,7 +4235,7 @@ async function renderEventForm(ev) {
       <label for="elimit">Wishlist size <span class="muted">(gifts each person can list)</span></label>
       <input id="elimit" type="number" min="1" max="20" value="${editing ? ev.wishlist_limit : 5}">
       <div class="check-row"><input type="checkbox" id="ecodes" ${editing && ev.use_codenames ? "checked" : ""}><label for="ecodes" style="margin:0">Use fun codenames instead of real names</label></div>
-      <div class="check-row"><input type="checkbox" id="esame" ${editing && ev.allow_same_household ? "checked" : ""}><label for="esame" style="margin:0">Family in the same household can draw each other</label></div>
+      ${noHouses() ? "" : `<div class="check-row"><input type="checkbox" id="esame" ${editing && ev.allow_same_household ? "checked" : ""}><label for="esame" style="margin:0">Family in the same household can draw each other</label></div>`}
       <div class="check-row"><input type="checkbox" id="elive" ${editing && ev.live_draw ? "checked" : ""}><label for="elive" style="margin:0">Draw names together, live</label></div>
       <p class="muted switch-hint">For when everyone's in the same room: when you tap Draw Names, every phone counts down together and shows each person their giftee at the same moment.</p>`}
     </details>
@@ -4271,7 +4294,7 @@ async function renderEventForm(ev) {
     if (!locked) {
       body.wishlist_limit = Number(val("elimit")) || 5;
       body.use_codenames = document.getElementById("ecodes").checked;
-      body.allow_same_household = document.getElementById("esame").checked;
+      if (!noHouses()) body.allow_same_household = document.getElementById("esame").checked;
       body.live_draw = document.getElementById("elive").checked;
     }
     const ids = boxes().filter(c => c.checked).map(c => Number(c.dataset.uid));

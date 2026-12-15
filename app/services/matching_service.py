@@ -2,13 +2,18 @@ import random
 from datetime import datetime, timedelta
 
 from ..extensions import db
-from ..models import Event, EventParticipant, FamilyMember, Assignment
+from ..models import Event, EventParticipant, Family, FamilyMember, Assignment
 from .codenames import generate_codenames
 from .notification_service import notify_many
 
 
 class MatchingError(Exception):
     """Human-readable problem the admin can fix."""
+
+
+def _ignores_households(event: Event):
+    """Anyone can draw anyone: the event allows it, or the clan doesn't use households."""
+    return event.allow_same_household or Family.query.get(event.family_id).skip_households
 
 
 def validate_event(event: Event):
@@ -27,6 +32,7 @@ def validate_event(event: Event):
             family_id=event.family_id).all()
     }
 
+    skip_households = Family.query.get(event.family_id).skip_households
     participants = []
     problems = []
     for p in parts:
@@ -34,14 +40,14 @@ def validate_event(event: Event):
         if m is None:
             problems.append(f"{p.user.display_name or p.user.full_name} is not in this family anymore.")
             continue
-        if m.household_id is None:
+        if m.household_id is None and not skip_households:
             problems.append(f"Please put {p.user.display_name or p.user.full_name} in a household first.")
             continue
         participants.append((p.user_id, m.household_id))
     if problems:
         raise MatchingError(" ".join(problems))
 
-    if not event.allow_same_household:
+    if not _ignores_households(event):
         counts = {}
         for _, h in participants:
             counts[h] = counts.get(h, 0) + 1
@@ -178,7 +184,7 @@ def generate_assignments(event: Event):
     DB unique constraints reject double inserts. Returns (people matched, how many
     of the pairs repeat an earlier event - 0 unless the group is too small)."""
     participants = validate_event(event)
-    matches, repeated = solve_distinct(participants, event.allow_same_household, previous_pairs(event))
+    matches, repeated = solve_distinct(participants, _ignores_households(event), previous_pairs(event))
 
     try:
         for giver, receiver in matches.items():
